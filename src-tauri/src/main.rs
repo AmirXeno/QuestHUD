@@ -111,7 +111,11 @@ fn geometry(app: &AppHandle, restore: bool) -> Result<()> {
             }
         } else if !w.is_minimized()? && !w.is_maximized()? {
             let p = w.outer_position()?;
-            let s = w.inner_size()?;
+            let s = if label == "widget" {
+                desktop::expanded_size(&w)?
+            } else {
+                w.inner_size()?
+            };
             std::fs::write(path, serde_json::to_vec(&(p.x, p.y, s.width, s.height))?)?;
         }
     }
@@ -306,6 +310,7 @@ fn main() {
             window_action,
             reviews::pending_reviews,
             desktop::monitors,
+            desktop::widget_height,
             startup::startup,
             cloud::cloud
         ])
@@ -325,6 +330,7 @@ fn main() {
                 now(),
             )?;
             app.manage(Db(Mutex::new(c)));
+            app.manage(desktop::WidgetSize::default());
             app.manage(Mutex::new(desktop::Bell::default()));
 
             app.manage(cloud::SyncLock(Mutex::new(())));

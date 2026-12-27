@@ -1,8 +1,14 @@
-# QuestHUD Next · 0.4.0 for Windows
+# QuestHUD Next · 0.4.1 for Windows
 
 A local Windows task manager with a main window, independently filtered floating widget and tray. No account is needed. Next is the primary application. It keeps its own profile separate from legacy Python/Qt data. Start with Windows is optional and detects existing shortcuts.
 
 [Set up the optional sync server](sync/SETUP.md) · [Database schema](sync/supabase.sql) · [Access checks](sync/verify.sql)
+
+## Widget controls
+
+Drag the grip or QuestHUD title to move the widget. **−** folds the window to its title bar. **＋** restores its previous dimensions. The timer button counts running timers and opens a scrollable panel from either view. Press it again to return. Paused sessions stay available to resume. **Stop** ends the session and leaves the task open. Use the tray's reset command if the widget is hard to reach.
+
+Both windows keep text selection and the native editing menu in text fields, including search and task entry. Static labels no longer select text or open the browser menu.
 
 ## Unfinished Tasks
 

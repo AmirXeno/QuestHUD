@@ -90,6 +90,25 @@ for (const restart of [false, true]) {
     await p.getByText("Fusion", { exact: true }).first().click();
     await nav("Show widget");
     await nav("Inbox");
+    for (const [view, label] of [[p, ".brand"], [widget, ".widgetbar span"]]) {
+      for (const [selector, editable] of [[label, false], ['input[aria-label="Task title"]', true]]) {
+        const el = view.locator(selector).first();
+        await el.waitFor();
+        assert.equal(await el.evaluate((node) =>
+          node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))), editable);
+        assert.equal(await el.evaluate((node) => getComputedStyle(node).userSelect), editable ? "text" : "none");
+      }
+    }
+    const expanded = await widget.evaluate(() => innerHeight);
+    const toggle = () => widget.locator('.widgetbar [title="Timers"]').click();
+    await widget.locator('[title="Collapse"]').click();
+    await widget.waitForFunction(() => innerHeight <= 52);
+    await toggle();
+    await widget.getByText("No active timers.").waitFor();
+    await toggle();
+    await widget.waitForFunction(() => innerHeight <= 52);
+    await widget.locator('[title="Expand"]').click();
+    await widget.waitForFunction(h => Math.abs(innerHeight - h) <= 1, expanded);
     async function add(t) {
       await p.getByLabel("Task title").fill(t);
       await p.getByLabel("Task title").press("Enter");
@@ -103,7 +122,28 @@ for (const restart of [false, true]) {
       .first()
       .waitFor({ state: "attached" });
     await click('[aria-label="Timer Tune Grafana alerts"]');
-    await p.getByText("Pause", { exact: true }).first().click();
+    await toggle();
+    const panelTimers = widget.locator(".timer-panel");
+    await panelTimers.getByTitle("Pause").click();
+    await panelTimers.getByTitle("Resume").click();
+    await panelTimers.getByTitle("Pause").waitFor();
+    await panelTimers.getByTitle("Stop").click();
+    await panelTimers.getByText("No active timers.").waitFor();
+    await toggle();
+    await p.getByLabel("Complete Tune Grafana alerts", { exact: true }).waitFor();
+    console.log("Widget size, context menus, selection and timer controls passed");
+    const grip = widget.locator("[data-tauri-drag-region] svg");
+    assert.equal(await grip.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.x + 5, r.y + 5)?.hasAttribute("data-tauri-drag-region");
+    }), true);
+    await nav("Board");
+    const card = p.locator(".lane .card").filter({ hasText: "Tune Grafana alerts" });
+    const destination = p.locator('.lane[aria-label="In progress"]');
+    await card.dragTo(destination);
+    await destination.locator(".card").filter({ hasText: "Tune Grafana alerts" }).waitFor();
+    console.log("Grip hit testing and Kanban dragging passed");
+    await nav("Today");
     await click('[aria-label="Edit Tune Grafana alerts"]');
     await p.locator("dialog input").first().fill("Grafana • بررسی");
     await p.locator("dialog button[type=submit]").click();

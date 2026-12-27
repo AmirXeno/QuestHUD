@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Fold the widget to its title bar and restore the previous window size. Toggle a compact timer list with Pause, Resume and Stop.
+- Keep text selection and editing menus in writable fields while preventing accidental selection and browser menus on static surfaces.
+
 ## Unreleased
 
 - Allow routine schedules to be deleted and restored within 30 days while keeping existing occurrences and history.

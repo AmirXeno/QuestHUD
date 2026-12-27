@@ -124,6 +124,48 @@ pub fn pulse(app: &AppHandle, p: &V, at: i64) {
         ring(app)
     }
 }
+// Compact views are temporary. Keep the full dimensions in logical pixels
+// so moving a folded widget between monitors preserves its apparent size.
+#[derive(Default)]
+pub struct WidgetSize(Mutex<Option<tauri::LogicalSize<f64>>>);
+
+pub fn expanded_size(w: &WebviewWindow) -> Result<tauri::PhysicalSize<u32>> {
+    let saved = *w.state::<WidgetSize>().0.lock().unwrap();
+    match saved {
+        Some(size) => Ok(size.to_physical(w.scale_factor()?)),
+        None => Ok(w.inner_size()?),
+    }
+}
+
+#[tauri::command]
+pub fn widget_height(window: WebviewWindow, height: Option<u32>) -> Result<(), String> {
+    (|| -> Result<()> {
+        ensure!(window.label() == "widget", "Widget only");
+        let state = window.state::<WidgetSize>();
+        let full = expanded_size(&window)?.to_logical::<f64>(window.scale_factor()?);
+        if let Some(h) = height {
+            ensure!((36..=480).contains(&h), "Invalid panel height");
+            window.set_min_size(Some(tauri::LogicalSize::new(288., 36.)))?;
+            window.set_resizable(false)?;
+            if let Err(e) = window.set_size(tauri::LogicalSize::new(full.width, h as f64)) {
+                if state.0.lock().unwrap().is_none() {
+                    window.set_resizable(true)?;
+                    window.set_min_size(Some(tauri::LogicalSize::new(288., 180.)))?;
+                }
+                return Err(e.into());
+            }
+            *state.0.lock().unwrap() = Some(full);
+        } else {
+            window.set_resizable(true)?;
+            window.set_min_size(Some(tauri::LogicalSize::new(288., 180.)))?;
+            window.set_size(full)?;
+            *state.0.lock().unwrap() = None;
+        }
+        Ok(())
+    })()
+    .map_err(|e| e.to_string())
+}
+
 pub fn place(app: &AppHandle, which: &str) -> Result<()> {
     let w = app
         .get_webview_window("widget")
@@ -139,6 +181,10 @@ pub fn place(app: &AppHandle, which: &str) -> Result<()> {
     };
     let scale = m.scale_factor();
     let size = if which == "reset" {
+        w.set_resizable(true)?;
+        w.set_min_size(Some(tauri::LogicalSize::new(288., 180.)))?;
+        *w.state::<WidgetSize>().0.lock().unwrap() = None;
+        w.emit("widget-reset", ())?;
         tauri::LogicalSize::new(300., 560.)
     } else {
         w.inner_size()?.to_logical::<f64>(w.scale_factor()?)

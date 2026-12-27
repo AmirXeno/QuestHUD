@@ -7,7 +7,7 @@
   import Updates from "./Updates.svelte";
   import Startup from "./Startup.svelte";
   import TimeEntry from "./TimeEntry.svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke, isTauri } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";
   import {
@@ -221,6 +221,8 @@
   let capturing = $state(false),
     welcome = $state(false),
     collapsed = $state(false),
+    timerPanel = $state(false),
+    resizing = $state(false),
     search = $state(""),
     dragging = $state(""),
     pending = $state(false);
@@ -281,6 +283,9 @@
     selectPage("Review");
   }
   onMount(() => {
+    if (widget && isTauri()) void listen("widget-reset", () => {
+      collapsed = timerPanel = false;
+    });
     if (!widget) void listen("open-board", () => selectPage("Board"));
     if (!widget) void listen("open-review", () => openReview(dueDays[0]));
     void init().then(() => {
@@ -434,10 +439,32 @@
     void update(t, { column: col, inbox: false });
   }
   let displays = $state<string[]>([]);
+  const activeCount = $derived(timers.filter((x) => x.status === "running").length);
+  async function widgetView(fold: boolean, panel: boolean) {
+    if (resizing) return;
+    resizing = true;
+    try {
+      const zoom = (settings.zoom || 100) / 100;
+      const height = panel ? Math.ceil(210 * zoom) : fold ? Math.ceil(50 * zoom) : null;
+      if (isTauri()) await invoke("widget_height", { height });
+      collapsed = fold;
+      timerPanel = panel;
+    } catch (e) {
+      model.error = String(e);
+    } finally {
+      resizing = false;
+    }
+  }
+  function contextMenu(e: MouseEvent) {
+    const el = e.target;
+    if (el instanceof HTMLElement && (el.isContentEditable ||
+      el.matches("textarea:read-write, input:read-write:not([type=range]):not([type=color])"))) return;
+    e.preventDefault();
+  }
   async function resetWidget() {
     await win("place:reset");
     await setting("zoom", 100);
-    collapsed = false;
+    collapsed = timerPanel = false;
   }
   function rank(t: Task, step: number) {
     const col = shown.filter(
@@ -533,7 +560,7 @@
   import Sync from "./Sync.svelte";
 </script>
 
-<svelte:window onkeydown={key} />
+<svelte:window onkeydown={key} oncontextmenu={contextMenu} />
 {#snippet addBox()}
   <form
     class="inline entry"
@@ -738,20 +765,49 @@
           title="Pending reviews"
           onclick={() => win("review")}
         >
-          Review · {dueDays.length}
+          <span class="review-label">Review · </span>{dueDays.length}
         </button>{/if}<button
-        title="Collapse"
-        onclick={() => (collapsed = !collapsed)}
+        title="Timers"
+        aria-label="Timers ({activeCount} running)"
+        aria-pressed={timerPanel}
+        class:active={timerPanel}
+        disabled={resizing}
+        onclick={() => widgetView(collapsed, !timerPanel)}
+      ><Timer size={15} />{activeCount}</button>
+      <button
+        title={collapsed && !timerPanel ? "Expand" : "Collapse"}
+        disabled={resizing}
+        onclick={() => widgetView(timerPanel || !collapsed, false)}
       >
-        {collapsed ? "＋" : "−"}
+        {collapsed && !timerPanel ? "＋" : "−"}
       </button><button title="Main window" onclick={() => win("main")}>
         <Maximize2 size={14} />
       </button><button title="Hide widget" onclick={() => win("hide")}>
         <X size={15} />
       </button>
     </div>
-    {#if running}{@render session(running)}{/if}
-    {#if !collapsed}<div class="widget-filters">
+    {#if timerPanel}
+      <div class="scroll timer-panel">
+        {#each timers as x (x.task)}
+          {@const t = tasks.find((t) => t.id === x.task)}
+          {#if t}
+            {@const action = x.status === "running" ? "Pause" : x.status === "expired" ? "+10 min" : ["break", "ready"].includes(x.status) ? "Start focus" : "Resume"}
+            <div class="timer-row">
+              <strong dir="auto" title={t.title}>{t.title}</strong>
+              <small>{x.status} · {clock(x.until && ["break", "running"].includes(x.status) ? x.until - time : elapsed(x, time))}</small>
+              <button title={action} aria-label={action + " " + t.title} onclick={() => start(t)}>
+                {#if x.status === "running"}<Pause size={15} />{:else}<Play size={15} />{/if}
+              </button>
+              <button title="Stop" aria-label={"Stop " + t.title}
+                onclick={() => send({ type: "control", id: t.id, op: "finish" })}><Square size={14} /></button>
+            </div>
+          {/if}
+        {:else}<p>No active timers.</p>{/each}
+      </div>
+    {/if}
+    <div class="widget-body" hidden={collapsed || timerPanel}>
+      {#if running}{@render session(running)}{/if}
+      <div class="widget-filters">
         <select
           aria-label="Widget view"
           value={page}
@@ -815,7 +871,8 @@
               Nothing here yet.
             </p>{/each}{/if}
       </div>
-      {@render addBox()}{/if}
+      {@render addBox()}
+    </div>
   {:else}
     <aside>
       <div class="brand"><i></i>QuestHUD</div>
