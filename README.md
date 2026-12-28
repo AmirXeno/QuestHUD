@@ -31,7 +31,7 @@ Copy [skills/questhud](skills/questhud) to the Codex skills directory and start 
 
 ## Updates
 
-Use **Settings → This computer → Check for updates** to check stable [GitHub releases](https://github.com/AmirXeno/task-tracker-/releases). Install 0.4.2 before the move to AmirXeno/QuestHUD. If an older build cannot check after the move, see RECOVERY.md. Checking is manual and optional. Save drafts and pause timers before choosing Install and restart. Windows x64 builds verify the signature, back up SQLite and keep the previous executable. Use a writable folder. Builds before 0.2.0 need one manual upgrade. See [releasing](RELEASING.md) and [recovery](RECOVERY.md).
+Use **Settings → This computer → Check for updates** to check stable [GitHub releases](https://github.com/AmirXeno/QuestHUD/releases). Version 0.4.2 and later use the repository ID for release discovery. If an older client cannot check for updates, follow the [manual recovery steps](RECOVERY.md#clients-older-than-042). Checking is manual and optional. Save drafts and pause timers before choosing Install and restart. Windows x64 builds verify the signature, back up SQLite and keep the previous executable. Use a writable folder. Builds before 0.2.0 need one manual upgrade. See [releasing](RELEASING.md) and [recovery](RECOVERY.md).
 
 ## Try it safely
 

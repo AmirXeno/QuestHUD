@@ -48,4 +48,4 @@ For a local upgrade, preserve the current executable and its hash. If startup fa
 
 ## Clients older than 0.4.2
 
-If the former API address stops working, use the signed Windows executable and matching detached signature from the current release of repository 1277500860. Verify them against the existing release.pub using the project verifier before replacement. Back up the closed profile and preserve the previous executable. Keep the application filename and profile identifier unchanged. Restore the saved executable if the new one cannot start.
+If the former API address stops working, use the signed Windows executable and matching detached signature from the [official QuestHUD release](https://github.com/AmirXeno/QuestHUD/releases/latest) in repository 1277500860. Verify them against the existing release.pub using the project verifier before replacement. Back up the closed profile and preserve the previous executable. Keep the application filename and profile identifier unchanged. Restore the saved executable if the new one cannot start.

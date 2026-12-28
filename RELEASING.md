@@ -33,4 +33,6 @@ Check Actions for failed jobs. Retry a transient failure only after checking rel
 
 ## Repository transition
 
-Keep repository ID 1277500860 and the production-release environment. Release 0.4.2 on task-tracker- first. Verify both signed downloads via the ignored verify_live_bridge_source test. Confirm the installed version, restart, backup and task continuity before renaming. After renaming, validate the ID, both assets, workflow permissions and release checks again. Keep the old URL free for redirects. If checks fail, restore the former repository name and leave existing tags untouched.
+The public repository is [AmirXeno/QuestHUD](https://github.com/AmirXeno/QuestHUD), ID 1277500860. Version 0.4.2 was published under the former name. Keep the old name free for redirects. Existing clones can use git remote set-url origin https://github.com/AmirXeno/QuestHUD.git.
+
+Preserve the application identifier, signature format and production-release environment. Check the latest stable asset pair with cargo test --locked --manifest-path src-tauri/Cargo.toml verify_live_bridge_source -- --ignored --nocapture. If a release check fails, verify the repository ID, allowed release pages and signed assets before publishing a fix. See [recovery](RECOVERY.md) for older clients.

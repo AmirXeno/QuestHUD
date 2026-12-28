@@ -52,7 +52,7 @@ The hosted Windows runner refused WebView2 test connections even with the runtim
 
 ### Release verification, 25 December 2026
 
-[Run 51701591615](https://github.com/AmirXeno/task-tracker-/actions/runs/51701591615) built v0.4.0 from 65f16d5, signed it in the main-only environment, published both assets and compared both downloads. The native public-release test verified the downloaded signature. The hosted Svelte and Rust integration test passed. Both local desktop suites passed on disposable profiles after narrowing the test selector to the status message. The main window and widget agreed after transfer and restart. Both v0.3.0 and v0.4.0 read the same two-part transfer on an isolated database copy with integrity checks passing. No in-place update or live data restore was performed.
+[Run 51701591615](https://github.com/AmirXeno/QuestHUD/actions/runs/51701591615) built v0.4.0 from 65f16d5, signed it in the main-only environment, published both assets and compared both downloads. The native public-release test verified the downloaded signature. The hosted Svelte and Rust integration test passed. Both local desktop suites passed on disposable profiles after narrowing the test selector to the status message. The main window and widget agreed after transfer and restart. Both v0.3.0 and v0.4.0 read the same two-part transfer on an isolated database copy with integrity checks passing. No in-place update or live data restore was performed.
 
 ### Widget controls, v0.4.1
 
@@ -62,4 +62,8 @@ All 7 Node tests and 35 offline Rust tests passed. Svelte checks, the production
 
 Local Windows checks passed for the 0.4.1 to 0.4.2 version step, seven frontend tests, frontend build, 36 Rust tests and Smart UI with a synthetic profile. The live bridge test verified the signed public 0.4.1 Windows asset using repository ID 1277500860. The installed profile was not opened by the tests. Confirm the signed 0.4.2 release, installation, backup and restart before the repository rename. The new name has only been exercised with fixtures.
 
-Release v0.4.2 passed [checks, signing and publication](https://github.com/AmirXeno/task-tracker-/actions/runs/52207838021). The 0.4.1 updater rehearsal fetched and verified 0.4.2, backed up a synthetic SQLite task, replaced a disposable executable and verified the rollback bytes and both task snapshots. The 0.4.2 client verified its published assets against the embedded key. This rehearsal did not run a real profile or restart the installed client.
+Release v0.4.2 passed [checks, signing and publication](https://github.com/AmirXeno/QuestHUD/actions/runs/52207838021). The 0.4.1 updater rehearsal fetched and verified 0.4.2, backed up a synthetic SQLite task, replaced a disposable executable and verified the rollback bytes and both task snapshots. The 0.4.2 client verified its published assets against the embedded key. This rehearsal did not run a real profile or restart the installed client.
+
+### Repository rename
+
+After the move to AmirXeno/QuestHUD, repository ID 1277500860 still resolved to v0.4.2. The Windows test suite passed 36 tests. Both opt-in release checks downloaded and verified the signed public assets under the new name. The client reported published=true and next=None on 0.4.2. The production-release environment and the checks workflow remained active. A future version bump will exercise signing under the new name.
