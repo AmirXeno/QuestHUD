@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3
+
+- Reorder tasks separately for each date in Today, the widget and Calendar. Persian start and end routines default to the first and last positions.
+- Toggle widget click-through from the Windows tray menu. The check mark follows the widget controls and clears on unlock or repositioning.
+
 ## 0.4.2
 
 - Follow signed releases across the planned repository rename. Install this bridge before the move. The Windows application name, profile and signing key stay the same.

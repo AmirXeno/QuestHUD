@@ -4,7 +4,15 @@ A local Windows task manager with a main window, independently filtered floating
 
 [Set up the optional sync server](sync/SETUP.md) · [Database schema](sync/supabase.sql) · [Access checks](sync/verify.sql)
 
+## Daily task order
+
+Use ↑ and ↓ in Today, the widget’s Today view or Calendar → Day plan. Each tracking date has its own order. Filtered moves swap visible neighbors and leave hidden rows in place. In Board and Orbit layouts, arrows in Today work within a column or project. Use a list layout or the widget to move across groups. The Board page keeps its own ranking.
+
+Tasks initially follow Board order. Titles equal to `شروع روز` or `پایان روز`, or starting with either label followed by `•`, default to the beginning or end. Manual moves take precedence for that date. New work appears before trailing closing tasks. Reordering does not change bookings, reminders or completion.
+
 ## Widget controls
+
+Right-click the QuestHUD icon in the Windows notification area and toggle **Widget click-through**. A check mark means mouse clicks pass to the window underneath. Uncheck it to interact again. Show / unlock, reset and moving the widget to a display also restore mouse input. The widget starts interactive on each launch.
 
 Drag the grip or QuestHUD title to move the widget. **−** folds the window to its title bar. **＋** restores its previous dimensions. The timer button counts running timers and opens a scrollable panel from either view. Press it again to return. Paused sessions stay available to resume. **Stop** ends the session and leaves the task open. Use the tray's reset command if the widget is hard to reach.
 

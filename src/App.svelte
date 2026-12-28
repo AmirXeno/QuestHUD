@@ -62,6 +62,8 @@
     type Row,
     type Task,
   } from "./model.svelte";
+  import DayOrder from "./DayOrder.svelte";
+  import { dayOrder, orderKey } from "./dayOrder";
   import { boardOrder } from "./report";
   import Insights from "./Insights.svelte";
   import Editor from "./Editor.svelte";
@@ -186,8 +188,8 @@
         !plans.some((a) => a.task === t.id && a.day >= today),
     ),
   );
-  let daily = $derived(
-    items.filter(
+  let todayTasks = $derived(
+    currentTasks.filter(t => !t.archived).filter(
       (t) =>
         scheduled.has(t.id) ||
         t.doneDay === today ||
@@ -197,6 +199,16 @@
             timers.some((x) => x.task === t.id))),
     ),
   );
+  let todayIds = $derived(new Set(todayTasks.map(t => t.id)));
+  let calendarIds = $derived(new Set(list("a")
+    .filter(a => a.day === today && !a.suppressed && (!a.removed || a.day < a.rescheduledOn))
+    .map(a => a.task)));
+  let todayOrder = $derived(dayOrder(
+    tasks.filter(t => todayIds.has(t.id) || t.occurrence === today || calendarIds.has(t.id)),
+    read(orderKey(today)).ids,
+  ));
+  let visibleIds = $derived(new Set(items.map(t => t.id)));
+  let daily = $derived(todayOrder.filter(t => todayIds.has(t.id) && visibleIds.has(t.id)));
   let shown = $derived(
     page === "Completed"
       ? historyItems.filter((t) => t.done).sort((a, b) => b.done - a.done)
@@ -598,7 +610,7 @@
     </button>
   {/if}
 {/snippet}
-{#snippet task(t: Task, card = false)}
+{#snippet task(t: Task, card = false, lane: Task[] = shown)}
   {@const x = read("timer:" + t.id)}
   <article
     class:card
@@ -644,7 +656,9 @@
         {t.priority === "High" ? " · High" : ""}
       </small>
     </button>
-    {#if card && !t.done}<button title="Move up" onclick={() => rank(t, -1)}>
+    {#if page === "Today" && todayIds.has(t.id)}
+      <DayOrder day={today} task={t} ordered={todayOrder} visible={lane} />
+    {:else if card && !t.done}<button title="Move up" onclick={() => rank(t, -1)}>
         ↑
       </button><button title="Move down" onclick={() => rank(t, 1)}>
         ↓
@@ -996,7 +1010,9 @@
               </button>{/if}<button onclick={() => edit("t")}>+ Card</button>
           </div>
           <div class="lanes">
-            {#each board.columns as col, i}<div
+            {#each board.columns as col, i}
+              {@const lane = shown.filter((t) => t.board === board.id && (t.done ? i === board.columns.length - 1 : t.column === col))}
+              <div
                 class="lane"
                 role="group"
                 aria-label={col}
@@ -1009,10 +1025,7 @@
                 }}
               >
                 <h3>{col}</h3>
-                {#each shown.filter((t) => t.board === board.id && (t.done ? i === board.columns.length - 1 : t.column === col)) as t (t.id)}{@render task(
-                    t,
-                    true,
-                  )}{/each}
+                {#each lane as t (t.id)}{@render task(t, true, lane)}{/each}
               </div>{/each}
           </div>
         {:else if page === "Timers"}
@@ -1054,14 +1067,13 @@
           {#if layout === "Orbit"}
             {#if running}{@render session(running)}{/if}
             <div class="lanes">
-              {#each [...new Set(shown.map( (t) => (title("project", t.project) ? t.project : "") ))] as id}<div
+              {#each [...new Set(shown.map( (t) => (title("project", t.project) ? t.project : "") ))] as id}
+                {@const lane = shown.filter((t) => (title("project", t.project) ? t.project : "") === id)}
+                <div
                   class="lane"
                 >
                   <h3>{title("project", id) || "Standalone"}</h3>
-                  {#each shown.filter((t) => (title("project", t.project) ? t.project : "") === id) as t (t.id)}{@render task(
-                      t,
-                      true,
-                    )}{/each}
+                  {#each lane as t (t.id)}{@render task(t, true, lane)}{/each}
                 </div>{:else}<p>
                   No matching tasks. Schedule from Inbox or All tasks.
                 </p>{/each}
@@ -1313,6 +1325,7 @@
           </p>
           <Sync />
         {:else}<Insights
+            {todayOrder}
             {dueDays}
             {minute}
             bind:reviewDay

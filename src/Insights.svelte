@@ -12,6 +12,8 @@
     type Task,
     type Row,
   } from "./model.svelte";
+  import DayOrder from "./DayOrder.svelte";
+  import { dayOrder, orderKey } from "./dayOrder";
   import Month from "./Month.svelte";
   import DayActions from "./DayActions.svelte";
   import { forecast } from "./planning";
@@ -19,6 +21,7 @@
   import TimeEntry from "./TimeEntry.svelte";
   import { onDestroy } from "svelte";
   let {
+    todayOrder,
     dueDays,
     minute,
     reviewDay = $bindable(),
@@ -32,6 +35,7 @@
     filter,
     edit,
   }: {
+    todayOrder: Task[];
     dueDays: string[];
     minute: number;
     reviewDay: string;
@@ -146,14 +150,12 @@
       (a) => !a.suppressed && (!a.removed || a.day < a.rescheduledOn),
     ),
   );
-  let scheduled = $derived(
-    filtered.filter(
-      (t) =>
-        (page !== "Review" || !t.archived) &&
-        (t.occurrence === selected ||
-          historical.some((a) => a.task === t.id && a.day === selected)),
-    ),
-  );
+  let plannedIds = $derived(new Set(historical.filter(a => a.day === selected).map(a => a.task)));
+  let dayTasks = $derived(tasks.filter(t => t.occurrence === selected || plannedIds.has(t.id)));
+  let ordered = $derived(selected === today ? todayOrder : dayOrder(dayTasks, read(orderKey(selected)).ids));
+  let scheduled = $derived(page === "Review"
+    ? dayTasks.filter(t => ids.has(t.id) && !t.archived)
+    : ordered.filter(t => ids.has(t.id) && (t.occurrence === selected || plannedIds.has(t.id))));
   let expanded = $state(false),
     saving = $state(false);
   let clock = $derived(read("prefs:reviewClock"));
@@ -506,11 +508,14 @@
             (t) => !base.plan.some((p: Row) => p.task === t.id),
           ).length} unplanned completions
         </p>{:else}<small>No baseline recorded</small>{/if}
-      {#each scheduled as t}
+      {#each scheduled as t (t.id)}
         <article>
           <button class="grow taskname" onclick={() => edit("t", t)}>
             {t.title}
           </button>
+          {#if page === "Calendar"}
+            <DayOrder day={selected} task={t} {ordered} visible={scheduled} />
+          {/if}
           {#if t.done && t.doneDay === selected}<small>
               Completed
             </small>{:else if t.done}<small>

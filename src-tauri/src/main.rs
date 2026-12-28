@@ -16,7 +16,7 @@ use serde_json::{json, Value as V};
 use std::sync::Mutex;
 use store::*;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem},
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, State, WebviewWindow,
 };
@@ -70,10 +70,7 @@ fn window_action(app: AppHandle, action: String) -> Result<(), String> {
             let _ = app.emit_to("main", "open-review", ());
         }
         "main" | "widget" => present(&app, &action),
-        "through" | "interactive" => app
-            .get_webview_window("widget")
-            .ok_or("Missing widget")?
-            .set_ignore_cursor_events(action == "through")
+        "through" | "interactive" => desktop::click_through(&app, Some(action == "through"))
             .map_err(|e| e.to_string())?,
         "quit" => quit(&app),
         _ => return Err("Unknown action".into()),
@@ -334,6 +331,15 @@ fn main() {
             app.manage(Mutex::new(desktop::Bell::default()));
 
             app.manage(cloud::SyncLock(Mutex::new(())));
+            let through = CheckMenuItem::with_id(
+                app,
+                "widget-through",
+                "Widget click-through",
+                true,
+                false,
+                None::<&str>,
+            )?;
+            app.manage(through.clone());
             // A fast WebView can invoke load before setup finishes. Create both
             // windows only after their command state and timer recovery are ready.
             for config in &app.config().app.windows {
@@ -354,7 +360,7 @@ fn main() {
                 true,
                 None::<&str>,
             )?;
-            let menu = Menu::with_items(app, &[&main, &widget, &reset])?;
+            let menu = Menu::with_items(app, &[&main, &widget, &through, &reset])?;
             for (i, _) in app.available_monitors()?.iter().enumerate() {
                 menu.append(&MenuItem::with_id(
                     app,
@@ -390,11 +396,14 @@ fn main() {
                         let _ = desktop::place(app, &op[6..]);
                     }
                     "quit" => quit(app),
-                    "widget" => {
-                        if let Some(w) = app.get_webview_window("widget") {
-                            let _ = w.set_ignore_cursor_events(false);
+                    "widget" | "widget-through" => {
+                        let unlock = event.id().as_ref() == "widget";
+                        if let Err(err) = desktop::click_through(app, unlock.then_some(false)) {
+                            let _ = app.emit("problem", err.to_string());
                         }
-                        present(app, "widget")
+                        if unlock {
+                            present(app, "widget");
+                        }
                     }
                     _ => present(app, "main"),
                 })

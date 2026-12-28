@@ -166,6 +166,67 @@ pub fn widget_height(window: WebviewWindow, height: Option<u32>) -> Result<(), S
     .map_err(|e| e.to_string())
 }
 
+// Windows toggles the menu check before dispatching its event. Explicit
+// requests come from the widget, unlock, reset or display placement.
+fn apply_click_mode(
+    checked: bool,
+    requested: Option<bool>,
+    set_check: impl Fn(bool) -> Result<()>,
+    set_window: impl FnOnce(bool) -> Result<()>,
+) -> Result<()> {
+    let enabled = requested.unwrap_or(checked);
+    if enabled != checked {
+        set_check(enabled)?;
+    }
+    if let Err(err) = set_window(enabled) {
+        set_check(if requested.is_none() { !checked } else { checked })?;
+        return Err(err);
+    }
+    Ok(())
+}
+
+pub fn click_through(app: &AppHandle, requested: Option<bool>) -> Result<()> {
+    let item = app.state::<CheckMenuItem<tauri::Wry>>();
+    apply_click_mode(
+        item.is_checked()?,
+        requested,
+        |checked| Ok(item.set_checked(checked)?),
+        |enabled| {
+            app.get_webview_window("widget")
+                .context("Widget unavailable")?
+                .set_ignore_cursor_events(enabled)?;
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn widget_toggle_unlock_and_failure_recovery() -> Result<()> {
+    use std::cell::Cell;
+    let check = Cell::new(false);
+    let window = Cell::new(false);
+    let set = |value| {
+        check.set(value);
+        Ok(())
+    };
+    for (request, expected) in [(None, true), (None, false), (Some(true), true), (Some(false), false)] {
+        if request.is_none() {
+            check.set(!check.get());
+        }
+        apply_click_mode(check.get(), request, set, |value| {
+            window.set(value);
+            Ok(())
+        })?;
+        assert_eq!((check.get(), window.get()), (expected, expected));
+    }
+    for request in [None, Some(true)] {
+        check.set(request.is_none());
+        assert!(apply_click_mode(check.get(), request, set, |_| bail!("failed")).is_err());
+        assert!(!check.get());
+    }
+    Ok(())
+}
+
 pub fn place(app: &AppHandle, which: &str) -> Result<()> {
     let w = app
         .get_webview_window("widget")
@@ -190,7 +251,7 @@ pub fn place(app: &AppHandle, which: &str) -> Result<()> {
         w.inner_size()?.to_logical::<f64>(w.scale_factor()?)
     };
     let area = m.work_area();
-    w.set_ignore_cursor_events(false)?;
+    click_through(app, Some(false))?;
     w.set_size(tauri::LogicalSize::new(
         size.width.min(area.size.width as f64 / scale),
         size.height.min(area.size.height as f64 / scale),

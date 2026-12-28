@@ -67,3 +67,9 @@ Release v0.4.2 passed [checks, signing and publication](https://github.com/AmirX
 ### Repository rename
 
 After the move to AmirXeno/QuestHUD, repository ID 1277500860 still resolved to v0.4.2. The Windows test suite passed 36 tests. Both opt-in release checks downloaded and verified the signed public assets under the new name. The client reported published=true and next=None on 0.4.2. The production-release environment and the checks workflow remained active. A future version bump will exercise signing under the new name.
+
+## 0.4.3 daily order and tray controls
+
+- Run `npm run build` then `node tests/day-order-ui.mjs` with Playwright Chromium. Set QUESTHUD_TEST_CHROMIUM for a local executable. The built UI passed main and widget moves, Calendar changes across two days, reload and independent Board order with a simulated Tauri bridge.
+- Node tests cover hidden positions, stale IDs, manual overrides and new tasks. Rust tests cover both tray transitions, explicit enable and unlock, and checkbox recovery after a failed window change.
+- The active desktop instance was left running. Native WebView2 suites and real tray hit testing remain unverified. On a disposable Windows profile, show the widget over another window, check Widget click-through, confirm clicks reach the window below, uncheck and verify widget input. Repeat using the in-app control and confirm Show / unlock and reset clear the check mark.
