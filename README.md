@@ -1,4 +1,4 @@
-# QuestHUD Next · 0.4.1 for Windows
+# QuestHUD Next for Windows
 
 A local Windows task manager with a main window, independently filtered floating widget and tray. No account is needed. Next is the primary application. It keeps its own profile separate from legacy Python/Qt data. Start with Windows is optional and detects existing shortcuts.
 

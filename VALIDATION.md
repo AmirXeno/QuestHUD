@@ -61,3 +61,5 @@ All 7 Node tests and 35 offline Rust tests passed. Svelte checks, the production
 ## 0.4.2 repository bridge
 
 Local Windows checks passed for the 0.4.1 to 0.4.2 version step, seven frontend tests, frontend build, 36 Rust tests and Smart UI with a synthetic profile. The live bridge test verified the signed public 0.4.1 Windows asset using repository ID 1277500860. The installed profile was not opened by the tests. Confirm the signed 0.4.2 release, installation, backup and restart before the repository rename. The new name has only been exercised with fixtures.
+
+Release v0.4.2 passed [checks, signing and publication](https://github.com/AmirXeno/task-tracker-/actions/runs/52207838021). The 0.4.1 updater rehearsal fetched and verified 0.4.2, backed up a synthetic SQLite task, replaced a disposable executable and verified the rollback bytes and both task snapshots. The 0.4.2 client verified its published assets against the embedded key. This rehearsal did not run a real profile or restart the installed client.
