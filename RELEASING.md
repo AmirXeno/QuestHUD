@@ -15,7 +15,7 @@ New-Item -ItemType Directory -Force artifacts | Out-Null
 Copy-Item src-tauri/target/release/questhud-next.exe artifacts/QuestHUD-Next.exe
 ./scripts/sign-release.ps1 -Executable artifacts/QuestHUD-Next.exe
 $tag = 'v' + (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-gh release create $tag artifacts/QuestHUD-Next.exe artifacts/QuestHUD-Next.exe.sig --repo AmirXeno/task-tracker- --target (git rev-parse HEAD) --generate-notes --latest
+gh release create $tag artifacts/QuestHUD-Next.exe artifacts/QuestHUD-Next.exe.sig --repo (gh repo view --json nameWithOwner --jq .nameWithOwner) --target (git rev-parse HEAD) --generate-notes --latest
 cargo test --locked --manifest-path src-tauri/Cargo.toml check_public_release -- --ignored --nocapture
 ~~~
 
@@ -30,3 +30,7 @@ The read-only Windows job runs tests and builds the candidate. A separate Ubuntu
 Keep the environment restricted to main, pin action SHAs, and retain the encrypted local recovery key. Never print the secret or add it to a file in the repository. To reprovision, pass the recovered identity via stdin to gh secret set in this environment from the trusted signing account. Keep the public key in the workflow and release.pub identical. Rotating the identity without a transition breaks existing clients.
 
 Check Actions for failed jobs. Retry a transient failure only after checking releases, tags and drafts. For an existing release verify the tag SHA and run check_public_release from its source. For a broken release follow RECOVERY.md and ship a higher version. Disable the workflow to pause publishing. The manual procedure above remains available. Do not run a second publisher.
+
+## Repository transition
+
+Keep repository ID 1277500860 and the production-release environment. Release 0.4.2 on task-tracker- first. Verify both signed downloads via the ignored verify_live_bridge_source test. Confirm the installed version, restart, backup and task continuity before renaming. After renaming, validate the ID, both assets, workflow permissions and release checks again. Keep the old URL free for redirects. If checks fail, restore the former repository name and leave existing tags untouched.

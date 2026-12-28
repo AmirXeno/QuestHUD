@@ -11,8 +11,17 @@ use std::{
 };
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
-const API: &str = "https://api.github.com/repos/AmirXeno/task-tracker-/releases/latest";
-const DOWNLOAD: &str = "https://github.com/AmirXeno/task-tracker-/releases/download";
+const API: &str = "https://api.github.com/repositories/1277500860/releases/latest";
+const REPOS: [&str; 2] = ["AmirXeno/task-tracker-", "AmirXeno/QuestHUD"];
+
+fn release_repo(data: &V) -> Result<&'static str> {
+    let tag = data["tag_name"].as_str().context("Missing version")?;
+    let page = data["html_url"].as_str().context("Missing release URL")?;
+    REPOS
+        .into_iter()
+        .find(|repo| page == format!("https://github.com/{repo}/releases/tag/{tag}"))
+        .context("Unexpected QuestHUD release repository")
+}
 const EXE: &str = "QuestHUD-Next.exe";
 const LIMIT: u64 = 150 * 1024 * 1024;
 static BUSY: Mutex<()> = Mutex::new(());
@@ -63,17 +72,19 @@ fn candidate(data: &V) -> Result<Option<Version>> {
     }
     Ok(Some(v))
 }
-fn latest(client: &Client) -> Result<(Option<Version>, bool)> {
+fn latest(client: &Client) -> Result<(Option<Version>, Option<&'static str>)> {
     let r = client.get(API).timeout(Duration::from_secs(20)).send()?;
     if r.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok((None, false));
+        return Ok((None, None));
     }
     let data: V = serde_json::from_reader(r.error_for_status()?.take(1024 * 1024))?;
-    Ok((candidate(&data)?, true))
+    Ok((candidate(&data)?, Some(release_repo(&data)?)))
 }
-fn fetch(client: &Client, v: &Version, file: &str, max: u64) -> Result<Vec<u8>> {
+fn fetch(client: &Client, repo: &str, v: &Version, file: &str, max: u64) -> Result<Vec<u8>> {
     let r = client
-        .get(format!("{DOWNLOAD}/v{v}/{file}"))
+        .get(format!(
+            "https://github.com/{repo}/releases/download/v{v}/{file}"
+        ))
         .send()?
         .error_for_status()?;
     ensure!(r.status().is_success(), "Unexpected release redirect");
@@ -119,7 +130,7 @@ fn replace(_: &Path, _: &Path, _: &Path) -> Result<()> {
     anyhow::bail!("Windows only")
 }
 
-fn install(app: &AppHandle, client: &Client, v: &Version) -> Result<()> {
+fn install(app: &AppHandle, client: &Client, repo: &str, v: &Version) -> Result<()> {
     ensure!(
         cfg!(all(
             windows,
@@ -133,8 +144,8 @@ fn install(app: &AppHandle, client: &Client, v: &Version) -> Result<()> {
     let dir = target.parent().context("Missing application folder")?;
     let stage = dir.join(format!("QuestHUD-{}.tmp", uid()));
     let previous = dir.join(format!("QuestHUD-Next-previous-{}.exe", uid()));
-    let sig = fetch(client, v, "QuestHUD-Next.exe.sig", 64)?;
-    let bytes = fetch(client, v, EXE, LIMIT)?;
+    let sig = fetch(client, repo, v, "QuestHUD-Next.exe.sig", 64)?;
+    let bytes = fetch(client, repo, v, EXE, LIMIT)?;
     let key = include_bytes!("release.pub");
     verify_update(key, v, &bytes, &sig)?;
     let mut file =
@@ -186,13 +197,14 @@ pub async fn update(
             .try_lock()
             .map_err(|_| anyhow::anyhow!("An update check is already running"))?;
         let client = client()?;
-        let (next, published) = latest(&client)?;
+        let (next, repo) = latest(&client)?;
+        let published = repo.is_some();
         if let Some(expected) = version {
             let v = next
                 .as_ref()
                 .filter(|v| v.to_string() == expected)
                 .context("Release changed. Check again.")?;
-            install(&app, &client, v)?;
+            install(&app, &client, repo.context("No release repository")?, v)?;
         }
         Ok(json!({"current":CURRENT,"next":next.map(|v|v.to_string()),"published":published}))
     })
@@ -204,6 +216,45 @@ pub async fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_known_release_pages() {
+        for slug in REPOS {
+            let page = format!("https://github.com/{slug}/releases/tag/v0.4.2");
+            let data = json!({"tag_name":"v0.4.2", "html_url":page});
+            assert_eq!(release_repo(&data).unwrap(), slug);
+        }
+        for page in [
+            "https://github.com/other/QuestHUD/releases/tag/v0.4.2",
+            "https://github.com/AmirXeno/QuestHUD/releases/tag/v0.4.1",
+            "https://github.com/AmirXeno/QuestHUD/releases/tag/v0.4.2?x",
+        ] {
+            assert!(release_repo(&json!({"tag_name":"v0.4.2","html_url":page})).is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "Checks the latest signed public asset before a rename"]
+    fn verify_live_bridge_source() -> Result<()> {
+        let c = client()?;
+        let data: V =
+            serde_json::from_reader(c.get(API).send()?.error_for_status()?.take(1024 * 1024))?;
+        let repo = release_repo(&data)?;
+        let version = Version::parse(
+            data["tag_name"]
+                .as_str()
+                .unwrap()
+                .strip_prefix('v')
+                .unwrap(),
+        )?;
+        verify_update(
+            include_bytes!("release.pub"),
+            &version,
+            &fetch(&c, repo, &version, EXE, LIMIT)?,
+            &fetch(&c, repo, &version, "QuestHUD-Next.exe.sig", 64)?,
+        )?;
+        println!("Verified {repo} v{version}");
+        Ok(())
+    }
     #[test]
     fn stable_newer_with_both_assets() {
         let mut release = json!({"tag_name":"v99.0.0","draft":false,"prerelease":false,"assets":[{"name":EXE,"state":"uploaded"}]});
@@ -255,15 +306,16 @@ mod tests {
     #[ignore = "Requires GitHub access"]
     fn check_public_release() -> Result<()> {
         let client = client()?;
-        let (next, published) = latest(&client)?;
+        let (next, repo) = latest(&client)?;
+        let published = repo.is_some();
         println!("published={published} next={next:?}");
-        if published {
+        if let Some(repo) = repo {
             let v = Version::parse(CURRENT)?;
             verify_update(
                 include_bytes!("release.pub"),
                 &v,
-                &fetch(&client, &v, EXE, LIMIT)?,
-                &fetch(&client, &v, "QuestHUD-Next.exe.sig", 64)?,
+                &fetch(&client, repo, &v, EXE, LIMIT)?,
+                &fetch(&client, repo, &v, "QuestHUD-Next.exe.sig", 64)?,
             )?;
         }
         Ok(())

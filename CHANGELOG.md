@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Follow signed releases across the planned repository rename. Install this bridge before the move. The Windows application name, profile and signing key stay the same.
+
 ## 0.4.1
 
 - Fold the widget to its title bar and restore the previous window size. Toggle a compact timer list with Pause, Resume and Stop.

@@ -49,7 +49,7 @@ jobs:
 
   sign:
     needs: checks
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'AmirXeno/task-tracker-' && needs.checks.outputs.bump == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1277500860' && github.repository_owner == 'AmirXeno' && needs.checks.outputs.bump == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production-release

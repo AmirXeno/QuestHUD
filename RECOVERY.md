@@ -45,3 +45,7 @@ Quit from the tray. Keep a separate copy of the current profile before rollback.
 Bulk moves create snapshot backups and offline skill writes create skill-prefixed backups in the profile backups folder. If a batch result is unclear, inspect the schedule and revision before retrying. Reuse an operation ID only with the exact original payload. A stale revision requires a new preview. The writer.lock file can remain on disk between launches. The operating system releases its lock when the owner exits. Never delete the file to bypass a running process.
 
 For a local upgrade, preserve the current executable and its hash. If startup fails, quit and restore the known-good binary first. Retain the current profile and reconcile newer records before any database restore. Follow the isolated recovery steps above.
+
+## Clients older than 0.4.2
+
+If the former API address stops working, use the signed Windows executable and matching detached signature from the current release of repository 1277500860. Verify them against the existing release.pub using the project verifier before replacement. Back up the closed profile and preserve the previous executable. Keep the application filename and profile identifier unchanged. Restore the saved executable if the new one cannot start.

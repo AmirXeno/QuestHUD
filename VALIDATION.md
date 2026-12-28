@@ -57,3 +57,7 @@ The hosted Windows runner refused WebView2 test connections even with the runtim
 ### Widget controls, v0.4.1
 
 All 7 Node tests and 35 offline Rust tests passed. Svelte checks, the production frontend build, Smart Schedule UI, and both Windows desktop suites passed on disposable profiles. Tests covered native collapse and restoration, timer panel controls, grip hit testing, Kanban dragging, static and editable context menus, backup creation, transfers, restart and draft retention. The desktop suite sampled 32 task changes at 33 ms p95 and checked 84 appearance combinations. Chromium with simulated commands also covered parallel timers. Manual movement across monitors with different DPI remains unverified.
+
+## 0.4.2 repository bridge
+
+Local Windows checks passed for the 0.4.1 to 0.4.2 version step, seven frontend tests, frontend build, 36 Rust tests and Smart UI with a synthetic profile. The live bridge test verified the signed public 0.4.1 Windows asset using repository ID 1277500860. The installed profile was not opened by the tests. Confirm the signed 0.4.2 release, installation, backup and restart before the repository rename. The new name has only been exercised with fixtures.
