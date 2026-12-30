@@ -2,6 +2,8 @@
 
 ## Experimental Blood branch
 
+Start with [BLOOD-HANDOFF.md](BLOOD-HANDOFF.md). Migration is paused. Resume with the paired calendar benchmark when the owner requests further development.
+
 For phases 0–3 use [lab/README.md](lab/README.md) and [lab/coverage.md](lab/coverage.md). Rust remains the reference at 5022ad5. The owner selected Blood Native for phases 4–7. Run the build and verification commands in README.md. Keep Blood authoritative for the preview domain and revisions. Adapt only the platform services and window bridge for each host, in preparation for ANDROID.md. Test with marked artifacts/runs folders only. Never rebuild running lab workers or pair a live account during testing. Preserve SQLite schema v1, protocol 1, submitted notDone semantics and the stable install. Do not release, sign, merge or migrate the main profile without separate approval.
 
 ## Rust reference conventions

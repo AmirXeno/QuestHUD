@@ -1,5 +1,7 @@
 # QuestHUD Next for Windows
 
+**Blood Native is on hold.** Read the [development handoff](BLOOD-HANDOFF.md) for the decision, measured results, open issues and the next profiling task. The stable app remains on Rust/Tauri.
+
 **Experimental branch · Blood Native selected.** This preview uses the Svelte application, a Blood domain and SQLite owner, a Win32/WebView2 host and Windows C bindings. Rust 0.4.3 at 5022ad5 remains the reference. The Native package builds without Cargo or Tauri. The user accepted the p99 trade-off for personal use. The [original comparison](lab/report/index.html) measured a smaller fixture. See [current evidence](VALIDATION.md), [preview and recovery guide](native/README.md) and [planned Android port](ANDROID.md).
 
 ## Build and evaluate Blood Native
