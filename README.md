@@ -1,6 +1,31 @@
 # QuestHUD Next for Windows
 
-> **Experimental Blood worktree.** See the [isolated lab](lab/README.md), [offline comparison](lab/report/index.html) and [coverage matrix](lab/coverage.md). Use the lab launchers for these prototypes. The remaining instructions describe the original product and its live-profile behavior.
+**Experimental branch · Blood Native selected.** This preview uses the Svelte application, a Blood domain and SQLite owner, a Win32/WebView2 host and Windows C bindings. Rust 0.4.3 at 5022ad5 remains the reference. The Native package builds without Cargo or Tauri. The user accepted the p99 trade-off for personal use. The [original comparison](lab/report/index.html) measured a smaller fixture. See [current evidence](VALIDATION.md), [preview and recovery guide](native/README.md) and [planned Android port](ANDROID.md).
+
+## Build and evaluate Blood Native
+
+Use Windows 11 x64, Windows SDK, MSVC linker and libraries, LLVM under Program Files, Blood 0.0.26, Node with npm, PowerShell 7, Python 3 and the WebView2 Runtime. The build checks hashes of the WebView2 SDK and libsodium NuGet packages. Windows SQLite must support ordered JSON aggregates. On this computer the runtime is winsqlite3. Use a new PowerShell session at the repository root.
+
+```powershell
+npm ci
+./native/build.ps1
+python -X utf8 native/tests/engine.py
+python -X utf8 native/tests/workflows.py
+python -X utf8 native/tests/records.py
+python -X utf8 native/tests/sync.py
+python -X utf8 native/tests/gui.py
+python -X utf8 native/tests/measure.py
+./native/package.ps1
+python -X utf8 native/tests/gui.py --package
+```
+
+Run **artifacts/next/QuestHUD-Blood.exe** in place, or extract **artifacts/QuestHUD-Blood-win-x64.zip** into a new folder. It uses a separate preview profile. Close the preview from its tray before rebuilding. Never point a test at an installed profile. The workflow test also checks both SQLite directions if the phase 0–3 reference.exe from [the lab](lab/README.md) exists. The GUI test uses hidden app windows and a disposable profile. The performance test writes raw observations to artifacts/preview-timings.json.
+
+The UI bridge in native/bridge.ts adapts existing Svelte calls. The SQL statements and validation live under native/engine. Native Windows host code is under native/windows. The CLI accepts one JSON object on stdin with --questhud-json and exits. Use an explicit action, revision and skill operation ID for preview/apply. Only the desktop owner and offline apply may write. The isolated CLI opens the preview database only.
+
+## Reference application
+
+The following instructions describe the retained Rust/Tauri reference. Its release and profile commands are outside the Blood experiment.
 
 A local Windows task manager with a main window, independently filtered floating widget and tray. No account is needed. Next is the primary application. It keeps its own profile separate from legacy Python/Qt data. Start with Windows is optional and detects existing shortcuts.
 

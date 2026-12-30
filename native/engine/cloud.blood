@@ -1,0 +1,123 @@
+namespace qh
+
+pub fn shared_rows() -> str needs { Host } fails { Bad } {
+    sql("SELECT json_group_object(k,json(body) ORDER BY k) FROM records WHERE substr(k,1,instr(k,':')-1) IN ('t','s','a','occ','goal','project','period','milestone','category','completion','routine','off','review','base','miss','workspace','board','layout','conflict') AND k NOT GLOB 'layout:widget*' AND k!='layout:default'")?
+}
+pub fn combine(base: str,remote: str) needs { Host } fails { Bad } {
+    check(one("SELECT json_type(?1)='object' AND count(*)=count(DISTINCT key) AND NOT EXISTS(SELECT 1 FROM json_each(?1) WHERE type!='object' OR substr(key,1,instr(key,':')-1) NOT IN ('t','s','a','occ','goal','project','period','milestone','category','completion','routine','off','review','base','miss','workspace','board','layout','conflict') OR key GLOB 'layout:widget*' OR key='layout:default') FROM json_each(?1)",remote)?=="1","Unexpected data in vault")?
+    exec("CREATE TEMP TABLE remote_rows AS SELECT key k,value body FROM json_each('{}')")?
+    let _ = one("INSERT INTO remote_rows SELECT key,value FROM json_each(?1)",remote)?
+    exec("CREATE TEMP TABLE ancestor(k TEXT PRIMARY KEY,body TEXT)")?
+    let _ = one("INSERT INTO ancestor SELECT key,value FROM json_each(?1)",base)?
+    for k in ids(sql("SELECT json_group_array(r.k) FROM remote_rows r LEFT JOIN records l USING(k) LEFT JOIN ancestor b USING(k) WHERE r.body IS NOT l.body AND r.body IS NOT b.body")?)? {
+        let l = get(k)?
+        let r = one("SELECT body FROM remote_rows WHERE k=?1",k)?
+        let b = obj(one("SELECT body FROM ancestor WHERE k=?1",k)?)
+        if l=="" || l==b { put(k,r)?
+            continue }
+        if field(l,"purged")?=="1" || field(r,"purged")?=="1" {
+            if !(field(r,"purged")?=="1" && field(l,"removed")?!="1" || field(l,"purged")?=="1" && field(r,"removed")?=="1") { put(k,r)? }
+            continue
+        }
+        let clash = k.starts_with("base:") || field(l,"archived")?!=field(r,"archived")? || field(l,"removed")?!=field(r,"removed")?
+        let merged = r.clone()
+        for f in ids(one("SELECT json_group_array(key) FROM json_each(?1) WHERE key!='updated'",l)?)? {
+            let local = two("SELECT ?1->?2",l,f)?
+            let prior = two("SELECT ?1->?2",b,f)?
+            let other = two("SELECT ?1->?2",r,f)?
+            if local==prior || local==other { continue }
+            if prior!=other || two("SELECT ?1 GLOB '*[^A-Za-z0-9_]*' OR ?2=''",f,local)?=="1" { clash=true }
+            else { merged=set(merged,f,local)? }
+        }
+        if clash { conflict(k,l,r,"sync")?
+            put(k,r)? }
+        else if merged!=l { put(k,merged)? }
+    }
+    exec("DROP TABLE remote_rows")?
+    exec("DROP TABLE ancestor")?
+}
+pub fn request_http(cfg: str,route: str,body: str) -> str needs { Host } fails { Bad } {
+    service("http",text_field(cfg,"route",route)?,body)?
+}
+pub fn cycle(config: str,connect: bool) needs { Host } fails { Bad } {
+    let project = field(config,"project")?
+    let key = field(config,"key")?
+    check(project.len()==20 && one("SELECT ?1 NOT GLOB '*[^a-z0-9]*'",project)?=="1" && field(config,"public")?.starts_with("sb_publishable_"),"Check project reference and publishable key")?
+    let _ = service("checkkey",key,"")?
+    let prior_owner = field(config,"owner")?
+    if !connect { check(one("SELECT 1 FROM sync_heads WHERE k=?1",prior_owner)?=="1","Profile changed. Disconnect and pair again.")? }
+    let payload = if connect {one("SELECT json_object('email',?1->>'email','password',?1->>'password')",config)?} else {one("SELECT json_object('refresh_token',?1->>'refresh')",config)?}
+    let auth = request_http(config,if connect {"password"} else {"refresh_token"},payload)?
+    let owner = field(auth,"user.id")?
+    let token = field(auth,"access_token")?
+    let refresh = field(auth,"refresh_token")?
+    check(owner!="" && (connect || prior_owner==owner) && token!="" && refresh!="","Sign-in failed")?
+    let saved = two("SELECT json_object('owner',?2->'user'->>'id','refresh',?2->>'refresh_token','project',?1->>'project','public',?1->>'public','key',?1->>'key')",config,auth)?
+    if !connect { let _ = service("remember",saved,"")? }
+    let session = text_field(saved,"access",token)?
+    let res = request_http(session,"read","")?
+    check(one("SELECT json_type(?1)='array' AND json_array_length(?1)<=1 AND (json_array_length(?1)=0 OR (?1->0->>'version')>0)",res)?=="1","Invalid vault response")?
+    let version = num(one("SELECT ?1->0->>'version'",res)?,0)
+    let head = one("SELECT body FROM sync_heads WHERE k=?1",owner)?
+    let prior = if head=="" {0} else {num(one("SELECT ?1->>0",head)?,0)}
+    check(version>=prior && version<9007199254740991,"Cloud rollback detected. Sync paused.")?
+    let remote = if version==0 {"{}"} else { service("unseal","$key$owner:$version",one("SELECT ?1->0->>'ciphertext'",res)?)? }
+    let base = if head=="" {"{}"} else {one("SELECT ?1->1",head)?}
+    exec("BEGIN IMMEDIATE")?
+    errdefer { let _ = Host.query("ROLLBACK","","","") }
+    exec("DELETE FROM delta")?
+    combine(base,remote)?
+    let _ = service("verify","","")?
+    let combined = shared_rows()?
+    let next = version
+    if version==0 || combined!=one("SELECT json_group_object(key,json(value) ORDER BY key) FROM json_each(?1)",remote)? {
+        next+=1
+        let blob = service("seal","$key$owner:$next",combined)?
+        check(blob.len()<=8388608,"Vault size exceeded")?
+        let posted = request_http(set(session,"version",std.text.show(version))?,"write",one("SELECT json_object('version',$next,'ciphertext',?1)",blob)?)?
+        check(one("SELECT json_array_length(?1)=1 AND ?1->0->>'version'=$next",posted)?=="1","Concurrent vault edit. Retry later.")?
+    }
+    let _ = two("INSERT OR REPLACE INTO sync_heads VALUES(?1,json_array($next,json(?2)))",owner,combined)?
+    let _ = finish_tx(uid()?,std.text.show(Host.clock()))?
+    Host.desktop("reload-all")
+    if connect { let _ = service("remember",saved,"")? }
+}
+pub fn background() needs { Host } {
+    let cfg = service("secret","","") catch { Bad {} => return }
+    if cfg!="" {
+        cycle(cfg,false) catch { Bad {} => {
+            Host.desktop("sync-status:Sync delayed. Retry from Settings.")
+            return
+        }}
+        Host.desktop("sync-status:Up to date")
+    }
+}
+pub fn online(q: str,cmd: str) -> str needs { Host } fails { Bad } {
+    if cmd=="update" {
+        let version = field(q,"version")?
+        if version!="" {
+            check(sql("SELECT count(*) FROM records WHERE k GLOB 'timer:*' AND body->>'status' IN ('running','break')")?=="0","Pause timers and finish breaks first")?
+            let _ = service("backup","","")?
+        }
+        let info = service("update",version,"")?
+        if version!="" && field(info,"next")?==version { Host.desktop("exit-for-update") }
+        return info
+    }
+    let action = field(q,"action")?
+    if action=="generate" { return quoted(service("generate","","")?)? }
+    let saved = service("secret","","")?
+    if action=="status" { return quoted(if saved=="" {"Disabled"} else {"Enabled"})? }
+    if action=="disconnect" {
+        let _ = service("forget","","")?
+        return quoted("Disconnected")?
+    }
+    if action=="connect" {
+        check(saved=="","Disconnect before changing accounts")?
+        let _ = service("backup","","")?
+        cycle(field(q,"config")?,true)?
+    } else {
+        check(action=="sync" && saved!="","Connect an account first")?
+        cycle(saved,false)?
+    }
+    quoted("Up to date")?
+}

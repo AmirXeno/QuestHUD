@@ -1,0 +1,85 @@
+namespace qh
+
+pub fn baseline(d: str, at: str, manual: bool) needs { Host } fails { Bad } {
+    let key = "base:$d"
+    let old = get(key)?
+    if manual || old.is_empty() {
+        let p = one(r"SELECT json_group_array(json(a.body)) FROM records a JOIN records t ON t.k='t:'||(a.body->>'task') WHERE a.k GLOB 'a:'||?1||':*' AND a.body->>'removed' IS NOT 1 AND a.body->>'suppressed' IS NOT 1 AND t.body->>'removed' IS NOT 1",d)?
+        let b = run("SELECT json_object('day',?1,'at',json(?2),'plan',json(?3),'original',json(?3))",d,at,p)?
+        if !old.is_empty() { b=set(b,"original",field(old,"original")?)? }
+        put(key,set(b,"manual",std.text.show(manual))?)?
+    }
+}
+pub fn settle(x: str, at: str) -> str needs { Host } fails { Bad } {
+    if field(x,"status")? != "running" { return x.clone() }
+    two(r"WITH t(e,s) AS (SELECT min(?2+0,coalesce(nullif(?1->>'until',0),?2+0)),?1->>'since') SELECT json_set(CASE WHEN e>s THEN json_insert(?1,'$.ranges[#]',json_array(s,e)) ELSE ?1 END,'$.elapsed',coalesce(?1->>'elapsed',0)+max(0,e-s),'$.since',NULL,'$.status','paused') FROM t",x,at)?
+}
+pub fn end_timer(id: str,at: str) needs { Host } fails { Bad } {
+    let k = "timer:$id"
+    let x = get(k)?
+    if x.is_empty() || field(x,"status")?=="finished" { return }
+    let sid = field(x,"id")?
+    put("s:$sid",two(r"SELECT json_set(?1,'$.status','finished','$.ended',json(?2))",settle(x,at)?,at)?)?
+    put(k,"{\"status\":\"finished\"}")?
+}
+pub fn pause_others(except: str,at: str) needs { Host } fails { Bad } {
+    for k in keys("timer:")? {
+        let x = get(k)?
+        if k!="timer:$except" && field(x,"status")?=="running" { put(k,settle(x,at)?)? }
+    }
+}
+pub fn timer(a: str,at: str,d: str) needs { Host } fails { Bad } {
+    let id = field(a,"id")?
+    let k = "timer:$id"
+    let x = get(k)?
+    let status = field(x,"status")?
+    let op = field(a,"op")?
+    if field(a,"type")?=="timer" {
+        let t = record(id)?
+        check(field(t,"done")?.is_empty() && field(t,"archived")? != "1","Task is not open")?
+        check(one(r"SELECT ?1->>'mode' IN ('stopwatch','pomodoro','countdown') AND ?1->>'minutes' BETWEEN 1 AND 1440",a)?=="1","Invalid timer")?
+        baseline(d,at,false)?
+        if field(a,"parallel")? != "1" { pause_others(id,at)? }
+        if status=="" || status=="finished" {
+            x=one(r"SELECT json_object('id',lower(hex(randomblob(16))),'task',?1->>'id','mode',?1->>'mode','ranges',json('[]'),'elapsed',0,'limit',CASE WHEN ?1->>'mode'='stopwatch' THEN 0 ELSE (?1->>'minutes')*60000 END,'cycle',0)",a)?
+        } else { check(status=="paused" || status=="recovery","Session needs attention")? }
+        let limit = val(x,"limit",0)?
+        let left = limit-val(x,"elapsed",0)?
+        check(limit==0 || left>0,"Finish or extend the session")?
+        put(k,run(r"SELECT json_set(?1,'$.status','running','$.since',json(?2),'$.until',CASE WHEN ?3+0>0 THEN ?2+?3 ELSE 0 END)",x,at,std.text.show(left))?)?
+    } else {
+        check(status!="" && status!="finished","Missing timer")?
+        if op=="finish" { end_timer(id,at)? }
+        else if op=="pause" {
+            check(status=="running","Not running")?
+            put(k,settle(x,at)?)?
+        } else {
+            check((op=="focus" || op=="extend") && (status=="expired" || status=="break" || status=="ready"),"Not waiting")?
+            baseline(d,at,false)?
+            pause_others(id,at)?
+            let mins = if op=="focus" { std.num.clamp(val(get("prefs:general")?,"focus",25)?,1,180) } else { 10 }
+            put(k,run(r"SELECT json_set(?1,'$.limit',(?1->>'elapsed')+?3,'$.since',json(?2),'$.until',?2+?3,'$.status','running')",x,at,std.text.show(mins*60000))?)?
+        }
+    }
+}
+pub fn timers(at: str,recovery: bool) needs { Host } fails { Bad } {
+    let prefs = get("prefs:general")?
+    for k in keys("timer:")? {
+        let x = get(k)?
+        let status = field(x,"status")?
+        let until = val(x,"until",0)?
+        if status=="running" && recovery {
+            put(k,one(r"SELECT json_set(?1,'$.uncertainSince',?1->>'since','$.status','recovery','$.since',NULL)",x)?)?
+        } else if (status=="running" || status=="break") && until>0 && until<=num(at,0) {
+            let y = settle(x,at)?
+            if status=="break" { y=text_field(y,"status","ready")? }
+            else if field(x,"mode")?=="pomodoro" {
+                let cycle = val(x,"cycle",0)?+1
+                let long = cycle % std.num.max(val(prefs,"cycles",4)?,1)==0
+                let m = if long { val(prefs,"long",15)? } else { val(prefs,"short",5)? }
+                y=run(r"SELECT json_set(?1,'$.cycle',json(?2),'$.status','break','$.until',(?1->>'until')+?3)",y,std.text.show(cycle),std.text.show(std.num.clamp(m,1,120)*60000))?
+            } else { y=text_field(y,"status","expired")? }
+            put(k,y)?
+        }
+    }
+}

@@ -1,0 +1,94 @@
+namespace qh
+
+pub fn unfinished(d: str,fallback: i64) -> str needs { Host } fails { Bad } {
+    two(r"WITH raw(id,d,v,weight) AS ( SELECT body->>'task',body->>'day','unreviewed',0 FROM records WHERE k GLOB 'a:*' AND body->>'day'<?1 AND body->>'suppressed' IS NOT 1 AND (body->>'removed' IS NOT 1 OR body->>'rescheduledOn'>body->>'day' OR body->>'reviewedMove'=1) UNION ALL SELECT e.key,substr(r.k,8),e.value,1 FROM records r,json_each(r.body,'$.outcomes') e WHERE r.k GLOB 'review:*' AND coalesce(r.body->>'status','submitted')='submitted' AND e.value IN ('partial','notDone','skipped','done') ), hist AS (SELECT id,d,v,max(weight) FROM raw GROUP BY id,d), history AS (SELECT id,json_group_object(d,v ORDER BY d) h,max(iif(v!='unreviewed',d,NULL)) lastDay,max(v!='done') eligible FROM hist GROUP BY id), slots AS (SELECT body->>'task' id,json_group_array(json_object('key',k,'day',body->>'day','minutes',body->>'minutes') ORDER BY k) s FROM records WHERE k GLOB 'a:*' AND body->>'suppressed' IS NOT 1 AND body->>'removed' IS NOT 1 AND body->>'purged' IS NOT 1 GROUP BY id), spent AS (SELECT body->>'task' id,sum(coalesce(iif(k GLOB 's:*',body->>'elapsed',body->>'ms'),0))/60000 logged FROM records WHERE (k GLOB 's:*' OR (k GLOB 'completion:*' AND body->>'legacy'=1 AND body->>'timeReview' IS NOT 'pending')) AND body->>'removed' IS NOT 1 AND body->>'suppressed' IS NOT 1 GROUP BY id), delays AS (SELECT body->>'task' id,count(distinct body->>'rescheduledOn') n FROM records WHERE k GLOB 'a:*' AND body->>'removed'=1 GROUP BY id), tasks AS (SELECT substr(k,3) id,body t,coalesce(body->>'due','') due,coalesce(body->>'due','')!='' AND body->>'due'<?1 overdue, (body->>'habit' IS 1 OR body->>'legacyOccurrence' IS 1 OR body->>'routine' IS NOT NULL OR body->>'occurrence' IS NOT NULL OR body->>'fromRecurring' IS NOT NULL OR body->>'missingRoutineId' IS NOT NULL) routine FROM records WHERE k GLOB 't:*' AND body->>'removed' IS NOT 1 AND body->>'suppressed' IS NOT 1 AND body->>'purged' IS NOT 1 AND body->>'archived' IS NOT 1 AND body->>'done' IS NULL AND (body->>'habit' IS NOT 1 OR coalesce(body->>'occurrence','') IN ('',?1)) AND NOT (body->>'legacyOccurrence' IS 1 AND body->>'fromRecurring' IS NOT NULL AND coalesce(body->>'occurrence','')='')), joined AS (SELECT t.*,coalesce(h.h,'{}') hist,coalesce(s.s,'[]') slots,coalesce(p.logged,0) logged,coalesce(m.n,0) delays,coalesce(l.v,'') last, coalesce(l.v='notDone' AND h.lastDay=?1 AND NOT t.routine,0) missed, tm.k IS NOT NULL AND tm.body->>'status' IS NOT 'finished' timer FROM tasks t LEFT JOIN history h USING(id) LEFT JOIN hist l ON l.id=t.id AND l.d=h.lastDay LEFT JOIN slots s ON s.id=t.id LEFT JOIN spent p ON p.id=t.id LEFT JOIN delays m ON m.id=t.id LEFT JOIN records tm ON tm.k='timer:'||t.id WHERE t.overdue OR h.eligible), ready AS (SELECT *,coalesce(t->>'estimate',0)-logged leftMin,(SELECT min(value->>'day') FROM json_each(slots) WHERE value->>'day'>?1 OR (value->>'day'=?1 AND NOT missed)) next FROM joined) SELECT json_group_array(json_object('id',id,'title',t->>'title','priority',t->>'priority','project',t->>'project','postponements',delays,'due',due,'history',json(hist),'slots',json(slots),'latest',last,'next',next,'logged',logged,'minutes',iif(leftMin>0,leftMin,?2+0),'overdue',json(iif(overdue,'true','false')),'estimated',json(iif(leftMin<=0,'true','false')),'timer',json(iif(timer,'true','false')),'routine',json(iif(routine,'true','false')),'afterToday',json(iif(missed,'true','false')),'reason',CASE WHEN routine THEN 'Routine' WHEN next IS NOT NULL THEN 'Already planned' WHEN last='skipped' THEN 'Skipped' WHEN last='done' THEN 'Check review' WHEN timer THEN 'Timer active' ELSE '' END) ORDER BY overdue DESC,CASE t->>'priority' WHEN 'High' THEN 0 WHEN 'Low' THEN 2 ELSE 1 END,coalesce((SELECT min(key) FROM json_each(hist)),due),id) FROM ready",d,std.text.show(fallback))?
+}
+pub fn calendar(q: str,cmd: str,today: str) -> str needs { Host } fails { Bad } {
+    let agenda = cmd=="agenda" || cmd=="capacity"
+    let length = if agenda { std.num.clamp(val(q,"days",1)?,1,90) } else { val(q,"horizon",8)? }
+    check(length>=1 && length<=90,"Choose 1–90 days")?
+    let now = std.text.show(Host.clock())
+    let end = shift(today,length-1)?
+    let remaining = num(two(r"SELECT min(1440,max(0,cast((unixepoch(?1,'+1 day')+3600*coalesce((SELECT body->>'boundary' FROM records WHERE k='prefs:general'),4)-?2)/60 AS integer)))",today,std.text.show(Host.local_seconds()))?,0)
+    exec("SAVEPOINT projection")?
+    errdefer {
+        let _ = Host.query("ROLLBACK TO projection","","","")
+        let _ = Host.query("RELEASE projection","","","")
+    }
+    let days = "["
+    for d in dates(today,end)? {
+        generate(d,now)?
+        let n = if d==today { remaining } else { 1440 }
+        let row = run(r"WITH entries AS (SELECT a.body a,t.body t FROM records a JOIN records t ON t.k='t:'||(a.body->>'task') WHERE a.k GLOB 'a:'||?1||':*' AND a.body->>'removed' IS NOT 1 AND a.body->>'suppressed' IS NOT 1 AND t.body->>'removed' IS NOT 1 AND t.body->>'suppressed' IS NOT 1), info AS (SELECT ?1 d,cast(strftime('%w',?1) AS INTEGER) dow,coalesce((SELECT body FROM records WHERE k='prefs:general'),'{}') p) SELECT json_object('day',d,'dow',dow,'major',(SELECT count(*) FROM entries WHERE a->>'minutes'>=60),'booked',(SELECT coalesce(sum(a->>'minutes'),0) FROM entries),'capacity',cast(round((p->'availability'->>dow)*60) AS INTEGER),'remainingToday',?2+0, 'off',json(iif(EXISTS(SELECT 1 FROM records WHERE k GLOB 'off:*' AND body->>'removed' IS NOT 1 AND d BETWEEN body->>'start' AND body->>'end'),'true','false')), 'tasks',json(CASE WHEN ?3='agenda' THEN (SELECT json_group_array(json_object('id',a->>'task','title',t->>'title','minutes',a->>'minutes','done',json(iif(t->>'done' IS NULL,'false','true')),'routine',json(iif(t->>'routine' IS NOT NULL OR t->>'habit'=1,'true','false')))) FROM entries) ELSE '[]' END)) FROM info",d,std.text.show(n),cmd)?
+        if days.len()>1 { days.push(",") }
+        days.push(row)
+    }
+    days.push("]")
+    exec("ROLLBACK TO projection")?
+    exec("RELEASE projection")?
+    days
+}
+pub fn query(q: str,cmd: str) -> str needs { Host } fails { Bad } {
+    let d = tracking()?
+    let out = two("SELECT json_object('protocol',1,'version','0.4.3','rev',json(?1),'today',?2)",revision()?,d)?
+    let fallback = val(q,"fallback",30)?
+    check(fallback>=1 && fallback<=1440,"Invalid fallback")?
+    if cmd=="tasks" || cmd=="projects" || cmd=="routines" {
+        let prefix = if cmd=="tasks" {"t:"} else if cmd=="projects" {"project:"} else {"routine:"}
+        let data = two(r"SELECT json_group_array(json_object('id',substr(k,length(?1)+1),'title',body->'title','project',body->'project','estimate',body->'estimate','minutes',body->'minutes','days',body->'days','repeat',body->'repeat','state',body->'state')) FROM (SELECT * FROM records WHERE k GLOB ?1||'*' AND body->>'removed' IS NOT 1 AND body->>'purged' IS NOT 1 AND body->>'suppressed' IS NOT 1 AND body->>'archived' IS NOT 1 AND body->>'done' IS NULL AND (body->>'habit' IS NOT 1 OR coalesce(body->>'occurrence','') IN ('',?2)) AND NOT (body->>'legacyOccurrence' IS 1 AND body->>'fromRecurring' IS NOT NULL AND coalesce(body->>'occurrence','')='') ORDER BY k)",prefix,d)?
+        return set(out,"items",data)?
+    }
+    if cmd=="detail" {
+        let id = field(q,"id")?
+        let key = if field(q,"routine")?=="1" {"routine:$id"} else {"t:$id"}
+        let t = get(key)?
+        check(t!="","Unknown id")?
+        return set(out,"item",t)?
+    }
+    if cmd=="agenda" || cmd=="capacity" { return set(out,"days",calendar(q,cmd,d)?)? }
+    check(cmd=="unfinished" || cmd=="view" || cmd=="suggest","Unknown command")?
+    let items = unfinished(d,fallback)?
+    if cmd=="unfinished" { return set(out,"items",items)? }
+    let days = calendar(q,cmd,d)?
+    if cmd=="suggest" { return propose(q,items,days,out,d)? }
+    set(set(out,"items",items)?,"days",days)?
+}
+pub fn assistant(q: str,cmd: str) -> str needs { Host } fails { Bad } {
+    if cmd=="" { return assistant(q,"unfinished")? }
+    if cmd=="apply" || cmd=="preview" {
+        check(Host.cli()!=0,"Use the offline client")?
+        let req = field(q,"request")?
+        let op = field(req,"op")?
+        let kind = field(req,"action.type")?
+        check((kind=="transfer" || kind=="taskBatch") && op.starts_with("skill-") && op.len()>12,"Expected skill operation")?
+        if cmd=="apply" {
+            let _ = result(Host.system("own","",""))?
+        } else { let _ = result(Host.system("clone","",""))? }
+        exec("CREATE TEMP TABLE IF NOT EXISTS delta(k TEXT PRIMARY KEY,body TEXT NOT NULL)")?
+        let rev = revision()?
+        if one("SELECT 1 FROM events WHERE op=?1",op)?=="1" {
+            return one("SELECT json_object('protocol',1,'version','0.4.3','alreadyApplied',json('true'),'rev',json(?1))",rev)?
+        }
+        check(field(req,"rev")?==rev,"State changed. Preview again.")?
+        if cmd=="preview" {
+            exec("BEGIN")?
+            errdefer { let _ = Host.query("ROLLBACK","","","") }
+            change(field(req,"action")?,std.text.show(Host.clock()),tracking()?)?
+            let out = one("SELECT json_object('protocol',1,'version','0.4.3','changed',json_group_array(k ORDER BY k),'rev',json(?1)) FROM delta",rev)?
+            exec("ROLLBACK")?
+            return out
+        }
+        let path = result(Host.system("backup","",""))?
+        let _ = transact(req)?
+        return two("SELECT json_object('protocol',1,'version','0.4.3','changed',count(*),'rev',json(?1),'backup',?2) FROM delta",revision()?,path)?
+    }
+    if Host.cli()!=0 && (cmd=="view" || cmd=="agenda" || cmd=="capacity" || cmd=="suggest") {
+        let _ = result(Host.system("clone","",""))?
+        exec("CREATE TEMP TABLE IF NOT EXISTS delta(k TEXT PRIMARY KEY,body TEXT NOT NULL)")?
+    }
+    exec("BEGIN")?
+    errdefer { let _ = Host.query("ROLLBACK","","","") }
+    let out = query(q,cmd)?
+    exec("ROLLBACK")?
+    out
+}

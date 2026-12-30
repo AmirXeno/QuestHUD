@@ -1,6 +1,6 @@
 # Acceptance matrix for the Blood migration
 
-The target is the behavior at 5022ad5. This is the inventory for later work, not a claim that the prototype covers production. A scenario is complete only with evidence for the selected host.
+This is the original phases 0–3 inventory. See [current preview evidence and outstanding checks](../VALIDATION.md). The target is the behavior at 5022ad5. This is the inventory for later work, not a claim that the prototype covers production. A scenario is complete only with evidence for the selected host.
 
 | Workflow | Acceptance scenario | Current evidence or phase |
 |---|---|---|

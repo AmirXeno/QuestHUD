@@ -1,3 +1,27 @@
+# Blood Native preview · 31 December 2026
+
+The owner selected Blood Native for the isolated Windows build. The Svelte application runs with a Blood engine and a Win32/WebView2 DLL. The [Android port](ANDROID.md) is planned. This build has no APK, public release, production profile migration or merge.
+
+## Evidence for the preview
+
+* The [build](native/build.ps1) completed Blood check, both native transaction tests, lint and compilation. Lint emitted advisory notes about adjacent string parameters. Svelte checks had zero errors or warnings. Nine Node tests and 37 reference Rust tests passed. Two live Rust release tests were ignored.
+* [Engine checks](native/tests/engine.py) cover submitted Missed, draft isolation, manual Skipped, historical allocations, split moves, stale revisions, rollback, existing slots, timer switching, time off, offline preview/apply and writer exclusion. [Workflow checks](native/tests/workflows.py) exercised four recurrence policies, corrections, countdown expiry, Pomodoro, a process kill with an active timer and startup recovery. The Rust reference read the same complete synthetic snapshot after the Blood edits, including its revision. Unknown schema 2 was rejected.
+* [Archive checks](native/tests/records.py) covered bilingual v4 conversion, source bytes, missing references, duplicates, merge conflict resolution, JSON history, SQLite backup and clean restore. [Sync checks](native/tests/sync.py) used libsodium with two marked profiles and a simulated endpoint. Independent field edits converged. Wrong key, concurrent writes, rollback and network failure preserved local state. No real Supabase endpoint, Windows credential write or real profile was tested.
+* [Windows checks](native/tests/gui.py) passed on the build folder and the extracted ZIP. The in-process smoke test selected the first layout, initialized all three WebViews, checked all 84 layout/palette/mode states in the DOM, visited the navigation pages, queried monitors and toggled a simulated startup flag. The ZIP run took 2.482 s including test actions and shutdown. This is not a launch measurement. Physical click-through, notifications, DPI changes, sign-in startup and visual layout quality still need a hands-on Windows trial.
+* The archive contained nine expected files. The packager compared every decompressed SHA-256 with its source. The updater self-test rejected an invalid signature and expanded the nine-file bundle in a scratch directory. Successful signed download, installation and rollback on a separate PC remain unverified. No existing signing key or release channel was used for these tests.
+
+## Full preview latency
+
+The [measurement script](native/tests/measure.py) used a persistent executable with UTF-8 pipes, a separate synthetic database per size, 50 reviewed tasks and no background cloud traffic. Times are milliseconds from request serialization to parsed reply, excluding rendering. Raw samples are saved locally in artifacts/preview-timings.json. Writes changed one title 200 times, detail had 100 samples and each heavier query had 10. The small query samples support medians only. Percentiles use nearest rank. These are one-machine observations.
+
+| Tasks | Write p50 | Write p95 | Write p99 | Detail p50 | Load p50 | Unfinished p50 | Schedule 10 p50 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 0.715 | 1.003 | 1.072 | 0.127 | 0.353 | 4.854 | 6.842 |
+| 1,000 | 0.702 | 0.939 | 1.125 | 0.129 | 2.571 | 7.845 | 9.969 |
+| 10,000 | 0.716 | 0.985 | 1.170 | 0.139 | 28.075 | 37.544 | 38.625 |
+
+The original lab's eight-hour endurance run was still running at 21,139 seconds with 353 samples and a maximum observed gap of 60.3 s. It measures the earlier engines only. Use `python lab/verify.py --soak` for its final state. No eight-hour claim applies to this preview.
+
 # Blood lab · 30 December 2026
 
 The [local comparison](lab/report/index.html) and [method](lab/README.md) cover a common two-window Svelte fixture with Rust 0.4.3 modules, Tauri with a Blood sidecar, and Blood with a Win32/WebView2 DLL. Production behavior outside the [coverage matrix](lab/coverage.md) remains unverified. These are isolated samples. No production updater, keys or task data were used.
@@ -6,7 +30,7 @@ The [local comparison](lab/report/index.html) and [method](lab/README.md) cover 
 - Windows SQLite returned NULL for the localtime modifier. Blood uses a Windows wall-clock binding for the local tracking date. The initial Tauri sidecar launcher failed to propagate a rejected schema. A startup handshake corrected that failure. All 15 final checks passed, including SQLite round trips, concurrent CLI reads, stale requests, lock contention, injected failure and recovery.
 - All 18 final UI runs reached the expected revision in both windows, with 0 failed exits and 0 tracked child PIDs remaining after the grace period. These are in-process UI timings. Physical click-through, mixed DPI, dragging and full product controls have not been independently verified.
 - 24 synthetic scale scenarios ran 24,000 edits, 2,400 detail reads and 72 measured full loads. All passed SQLite integrity and revision checks. Sample size for startup is three per condition per host. Detail lookup uses different access patterns. Results compare implementations, not languages in isolation.
-- The engine-only eight-hour trial publishes separate live evidence. Confirm status, elapsed time and continuity in artifacts/soak.json before reporting an endurance pass. No architecture decision, full migration or release was made.
+- The engine-only eight-hour trial publishes separate live evidence. Confirm status, elapsed time and continuity in artifacts/soak.json before reporting an endurance pass. Those measurements predate the Native decision.
 
 # Pilot validation · 15 December 2026
 

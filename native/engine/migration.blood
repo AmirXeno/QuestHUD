@@ -1,0 +1,127 @@
+namespace qh
+
+pub fn conflict(k: str,l: str,r: str,source: str) needs { Host } fails { Bad } {
+    let c = run("SELECT json_object('key',?1,'left',json(?2),'right',json(?3))",k,l,r)?
+    let id = uid()?
+    put("conflict:$id",set(text_field(c,"source",source)?,"at",std.text.show(Host.clock()))?)?
+}
+pub fn stage(k: str,v: str) needs { Host } fails { Bad } {
+    let _ = two("INSERT INTO incoming VALUES(?1,?2)",k,v)?
+}
+pub fn stamp(raw: str) -> str needs { Host } fails { Bad } {
+    check(num(raw,-1)>=0,"Invalid legacy timestamp")?
+    one("SELECT date(?1,'unixepoch')",service("local",raw,"")?)?
+}
+pub fn convert(raw: str,merge: bool) needs { Host } fails { Bad } {
+    check(field(raw,"version")?=="4","Expected a QuestHUD v4 export")?
+    let hash = service("sha256",raw,"")?
+    if one("SELECT 1 FROM legacy WHERE hash=?1",hash)?=="1" { return }
+    check(merge || sql("SELECT count(*) FROM records WHERE k NOT GLOB 'layout:*' AND k NOT GLOB 'prefs:*' AND k NOT GLOB 'workspace:*'")?=="0","Import into a fresh profile or use merge")?
+    exec("BEGIN IMMEDIATE")?
+    errdefer { let _ = Host.query("ROLLBACK","","","") }
+    exec("DELETE FROM delta")?
+    exec("CREATE TEMP TABLE mapping(g TEXT,old INTEGER,id TEXT,body TEXT,PRIMARY KEY(g,old),UNIQUE(g,id))")?
+    exec("CREATE TEMP TABLE incoming(k TEXT PRIMARY KEY,body TEXT)")?
+    let names: Vec<str> = ["categories","periods","goals","projects","milestones","recurring","quests","completed","daysOff","sessions","allocations"]
+    let groups: Vec<str> = ["category","period","goal","project","milestone","routine","t","completion","off","s","a"]
+    for i in 0..names.len() {
+        let name = names[i]
+        let g = groups[i]
+        let data = field(raw,name)?
+        check(data!="" && one(r"SELECT json_type(?1)='array' AND NOT EXISTS(SELECT 1 FROM json_each(?1) WHERE type!='object' OR json_type(value,'$.id') IS NOT 'integer' OR value->>'uid'='')",data)?=="1","Check the $name collection")?
+        let _ = run("INSERT INTO mapping SELECT ?1,value->>'id',coalesce(value->>'uid','legacy-'||?2||'-'||?1||'-'||(value->>'id')),value FROM json_each(?3)",g,hash,data)?
+    }
+    if merge {
+        check(sql("SELECT count(*) FROM mapping WHERE g!='category' AND body->>'uid' IS NULL")?=="0","Merge requires stable IDs")?
+        check(sql("SELECT count(*) FROM mapping WHERE g='category' AND body->>'uid' IS NULL AND (SELECT count(*) FROM records WHERE k GLOB 'category:legacy-*-category-'||old)>1")?=="0","Ambiguous category")?
+        exec("UPDATE mapping SET id=coalesce((SELECT substr(k,10) FROM records WHERE k GLOB 'category:legacy-*-category-'||old),id) WHERE g='category' AND body->>'uid' IS NULL")?
+        exec("UPDATE mapping AS m SET id=coalesce((SELECT r.body->>'task' FROM records r JOIN mapping x ON x.g='routine' AND x.old=m.body->>'fromRecurring' WHERE r.k='occ:'||x.id||':'||(m.body->>'occurrenceDay')),id) WHERE g='t'")?
+    }
+    let from: Vec<str> = ["taskId","fromRecurring","projectId","periodId","goalId","milestoneId","cat"]
+    let to: Vec<str> = ["task","routine","project","period","goal","milestone","category"]
+    for g in groups {
+        for id in ids(one("SELECT json_group_array(id) FROM mapping WHERE g=?1",g)?)? {
+            let k = "$g:$id"
+            let x = two("SELECT body FROM mapping WHERE g=?1 AND id=?2",g,id)?
+            for i in 0..from.len() {
+                let old = field(x,from[i])?
+                if old=="" { continue }
+                let dest = to[i]
+                let ref = two("SELECT id FROM mapping WHERE g=?1 AND old=?2",if dest=="task" {"t"} else {dest.clone()},old)?
+                if ref=="" && dest=="routine" {
+                    x=one(r"SELECT json_set(?1,'$.missingRoutineId',?1->>'fromRecurring','$.habit',json('true'),'$.occurrence',?1->>'occurrenceDay')",x)?
+                } else {
+                    check(ref!="","Missing $dest reference")?
+                    x=text_field(x,dest,ref)?
+                }
+            }
+            let task = field(x,"task")?
+            let day = field(x,"day")?
+            if g=="category" { x=text_field(x,"title",field(x,"name")?)? }
+            if g=="routine" {
+                x=two(r"SELECT json_set(?1,'$.policy','habit','$.minutes',coalesce(?1->>'estimateMinutes',?1->>'sessionMinutes',?2+0),'$.start',coalesce(?1->>'start',?1->>'createdDay'),'$.last',?1->>'materializedThrough')",x,std.text.show(val(raw,"settings.sessionMinutes",60)?))?
+                date(field(x,"start")?)?
+            }
+            if g=="t" {
+                check(field(x,"title")?!="","Missing task title")?
+                x=one(r"SELECT json_set(?1,'$.board','main','$.column',CASE ?1->>'status' WHEN 'backlog' THEN 'Backlog' WHEN 'doing' THEN 'In progress' WHEN 'waiting' THEN 'Waiting' ELSE 'Ready' END,'$.notes',?1->'obj','$.estimate',?1->>'estimateMinutes','$.priority',iif(?1->>'pinned'=1,'High','Normal'))",x)?
+                if field(x,"due")?!="" { x=text_field(x,"due",stamp(field(x,"due")?)?)? }
+                if field(x,"status")?=="done" {
+                    let done = field(x,"completedAt")?
+                    x=set(x,"done",if done=="" {"1"} else {done.clone()})?
+                    if done!="" { x=text_field(x,"doneDay",stamp(done)?)? }
+                }
+                let rid = field(x,"routine")?
+                let occ = field(x,"occurrenceDay")?
+                if rid!="" && occ!="" {
+                    date(occ)?
+                    stage("occ:$rid:$occ",text_field("{}","task",id)?)?
+                    x=text_field(set(x,"habit","true")?,"occurrence",occ)?
+                }
+            }
+            if g=="completion" && day!="" && task!="" {
+                let _ = two(r"UPDATE incoming SET body=json_set(body,'$.doneDay',?1) WHERE k='t:'||?2",day,task)?
+            }
+            if g=="a" {
+                date(day)?
+                check(task!="" && val(x,"minutes",0)?>0,"Invalid allocation")?
+                k="a:$day:$task"
+            }
+            if g=="s" {
+                check(task!="" && one(r"SELECT json_type(?1,'$.segments')='array' AND NOT EXISTS(SELECT 1 FROM json_each(?1,'$.segments') WHERE json_type(value,'$.start') IS NOT 'integer' OR json_type(value,'$.end') IS NOT 'integer' OR value->>'start'<0 OR value->>'end'<value->>'start')",x)?=="1","Invalid time range")?
+                x=two(r"SELECT json_set(?1,'$.id',?2,'$.mode','countdown','$.limit',?1->>'limitMs','$.ranges',json_group_array(json_array(value->>'start',value->>'end')),'$.elapsed',coalesce(sum((value->>'end')-(value->>'start')),iif(?1->>'kind'='manual',?1->>'durationMs',0))) FROM json_each(?1,'$.segments')",x,id)?
+                check(val(x,"elapsed",-1)?>=0,"Invalid elapsed time")?
+                if field(x,"status")?!="finished" {
+                    k="timer:$task"
+                    if field(x,"status")?=="running" { x=one(r"SELECT json_set(?1,'$.status','recovery','$.uncertainSince',?1->>'runStart')",x)? }
+                    if merge && get("s:$id")?!="" {continue}
+                    check(get(k)?=="","Resolve overlapping timers")?
+                } else {check(one("SELECT count(*) FROM records WHERE k GLOB 'timer:*' AND body->>'id'=?1",id)?=="0","Finish overlapping timers")?}
+            }
+            stage(k,x)?
+        }
+    }
+    check(one(r"SELECT json_type(?1,'$.reviews')='object' AND json_type(?1,'$.settings.dayBoundary')='integer' AND json_extract(?1,'$.settings.dayBoundary') BETWEEN 0 AND 12",raw)?=="1","Invalid reviews or settings")?
+    let reviews = field(raw,"reviews")?
+    for d in ids(one("SELECT json_group_array(key) FROM json_each(?1)",reviews)?)? {
+        date(d)?
+        let r = field(reviews,d)?
+        let outcomes = one(r"SELECT json_group_object(m.id,o.value) FROM json_each(?1,'$.outcomes') o LEFT JOIN mapping m ON m.g='t' AND m.old=o.key HAVING count(*)=count(m.id)",r)?
+        check(outcomes!="","Unknown review task")?
+        stage("review:$d",set(r,"outcomes",outcomes)?)?
+    }
+    if !merge {
+        stage("prefs:general",set(field(raw,"settings")?,"boundary",field(raw,"settings.dayBoundary")?)?)?
+        stage("prefs:legacyUI",obj(field(raw,"ui")?))?
+    }
+    for k in ids(sql("SELECT json_group_array(k) FROM incoming")?)? {
+        let x = one("SELECT body FROM incoming WHERE k=?1",k)?
+        let prior = get(k)?
+        if !merge || prior=="" { put(k,x)? }
+        else if prior!=x { conflict(k,x,prior,"import")? }
+    }
+    exec("DROP TABLE mapping")?
+    exec("DROP TABLE incoming")?
+    let _ = two("INSERT INTO legacy VALUES(?1,cast(?2 AS BLOB))",hash,raw)?
+    let _ = finish_tx("import-$hash",std.text.show(Host.clock()))?
+}

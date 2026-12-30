@@ -1,5 +1,10 @@
 # Windows x64 releases
 
+## Experimental Blood builds
+
+Run native/build.ps1, the checks in README.md and native/package.ps1. Local ZIPs are unsigned evaluation builds. No publishing is authorized. The preview updater checks the latest release of repository ID 1277500860 for QuestHUD-Blood-win-x64.zip and its .sig. It pins the repository URL and the public key from src-tauri/src/release.pub. Its detached Ed25519 signature covers UTF-8 text `QuestHUD-Blood/windows-x64/vX.Y.Z`, a single LF and the lowercase SHA-256 hex digest of the ZIP, without a trailing newline. Version constants in the updater, Blood package and CLI must agree with package.json before a release. Verify the complete signed upgrade, interruption and rollback path in a disposable Windows environment before using this channel. The following procedure is for the stable reference only.
+
+
 Use a trusted checkout of the reviewed main commit on the Windows release machine. Use PowerShell 7, Node, Rust and the Tauri Windows prerequisites. The public verification key ships in the app. The signing key in $HOME\.questhud-release\ed25519.dpapi is protected by the release user's Windows credentials. Never commit or upload it. Keep a protected recovery backup of the release identity and Windows profile. The -Initialize switch is for first setup only. Losing the key requires distributing a new trusted bootstrap binary manually.
 
 1. Before merging, set the same increasing X.Y.Z in package.json, package-lock.json, src-tauri/tauri.conf.json, Cargo.toml and Cargo.lock. Keep the profile identifier unchanged. Check upgrade and rollback on a disposable profile for any schema changes.

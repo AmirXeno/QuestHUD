@@ -1,0 +1,131 @@
+namespace qh
+
+pub fn one(stmt: str, a: str) -> str needs { Host } fails { Bad } {
+    run(stmt,a,"","")?
+}
+pub fn two(stmt: str, a: str, b: str) -> str needs { Host } fails { Bad } {
+    run(stmt,a,b,"")?
+}
+pub fn check(ok: bool, message: str) needs { Host } fails { Bad } {
+    if !ok {
+        Host.note(message)
+        fail Bad {}
+    }
+}
+pub fn error_reply() -> str needs { Host } {
+    let msg = result(Host.reason()) catch { Bad {} => "Operation failed" }
+    one("SELECT json_object('error',?1,'protocol',1,'version','0.4.3')",msg) catch { Bad {} => "{\"error\":\"Database failure\"}" }
+}
+pub fn ids(s: str) -> Vec<str> fails { Bad } {
+    std.json.decode<Vec<str>>(s) catch { std.json.Bad { .. } => fail Bad {} }
+}
+pub fn field(v: str, key: str) -> str needs { Host } fails { Bad } {
+    if v.is_empty() { return "" }
+    two(r"SELECT json_extract(?1,'$.'||?2)",v,key)?
+}
+pub fn num(s: str, fallback: i64) -> i64 {
+    std.num.parse_i64(s) catch {
+        std.Malformed { .. } => fallback
+        std.Overflow { .. } => fallback
+    }
+}
+pub fn val(v: str, key: str, fallback: i64) -> i64 needs { Host } fails { Bad } {
+    num(field(v,key)?,fallback)
+}
+pub fn get(k: str) -> str needs { Host } fails { Bad } {
+    one("SELECT body FROM records WHERE k=?1",k)?
+}
+pub fn obj(v: str) -> str {
+    if v.is_empty() { "{}" } else { v.clone() }
+}
+pub fn set(v: str, key: str, raw: str) -> str needs { Host } fails { Bad } {
+    run(r"SELECT json_set(?1,'$.'||?2,json(?3))",obj(v),key,raw)?
+}
+pub fn text_field(v: str, key: str, value: str) -> str needs { Host } fails { Bad } {
+    run(r"SELECT json_set(?1,'$.'||?2,?3)",obj(v),key,value)?
+}
+pub fn keys(prefix: str) -> Vec<str> needs { Host } fails { Bad } {
+    ids(one("SELECT json_group_array(k) FROM (SELECT k FROM records WHERE k>=?1 AND k<?1||char(1114111) ORDER BY k)",prefix)?)?
+}
+pub fn uid() -> str needs { Host } fails { Bad } { sql("SELECT lower(hex(randomblob(16)))")? }
+pub fn exec(stmt: str) needs { Host } fails { Bad } { let _ = sql(stmt)? }
+pub fn put(k: str, v: str) needs { Host } fails { Bad } {
+    check(!k.is_empty() && !v.is_empty(),"Missing record")?
+    let _ = two("INSERT OR REPLACE INTO records(k,body) VALUES(?1,json(?2))",k,v)?
+    let _ = two("INSERT OR REPLACE INTO delta VALUES(?1,?2)",k,v)?
+}
+pub fn revision() -> str needs { Host } fails { Bad } {
+    sql("SELECT coalesce(max(rev),0) FROM events")?
+}
+pub fn snapshot() -> str needs { Host } fails { Bad } {
+    sql("SELECT json_object('rev',(SELECT coalesce(max(rev),0) FROM events),'rows',json_group_object(k,json(body))) FROM records")?
+}
+pub fn tracking() -> str needs { Host } fails { Bad } {
+    one(r"SELECT date(?1,'unixepoch','-'||min(23,max(0,coalesce((SELECT json_extract(body,'$.boundary') FROM records WHERE k='prefs:general'),4)))||' hours')",std.text.show(Host.local_seconds()))?
+}
+pub fn date(d: str) needs { Host } fails { Bad } {
+    check(d.len()==10 && one("SELECT date(?1,'+0 days')",d)? == d,"Invalid calendar date")?
+}
+pub fn shift(d: str,n: i64) -> str needs { Host } fails { Bad } {
+    two("SELECT date(?1,?2||' days')",d,std.text.show(n))?
+}
+pub fn record(id: str) -> str needs { Host } fails { Bad } {
+    let t = get("t:$id")?
+    check(!t.is_empty() && field(t,"removed")? != "1","Restore this task first")?
+    t
+}
+pub fn finish_tx(op: str,at: str) -> str needs { Host } fails { Bad } {
+    let patch = sql("SELECT json_group_object(k,json(body)) FROM delta")?
+    if patch != "{}" {
+        let _ = run("INSERT INTO events(rev,op,at,patch) SELECT coalesce(max(rev),0)+1,?1,?2,?3 FROM events",op,at,patch)?
+    }
+    let out = one("SELECT json_object('rev',coalesce(max(rev),0),'rows',json(?1)) FROM events",patch)?
+    exec("COMMIT")?
+    out
+}
+pub fn transact(q: str) -> str needs { Host } fails { Bad } {
+    let op = field(q,"op")?
+    check(!op.is_empty() && op.len()<256,"Missing operation id")?
+    exec("BEGIN IMMEDIATE")?
+    errdefer { let _ = Host.query("ROLLBACK","","","") }
+    if one("SELECT 1 FROM events WHERE op=?1",op)? == "1" {
+        let snap = snapshot()?
+        exec("COMMIT")?
+        return snap
+    }
+    check(revision()? == one(r"SELECT json_extract(?1,'$.rev') WHERE json_type(?1,'$.rev')='integer'",q)?,"State changed. Refresh and retry.")?
+    exec("DELETE FROM delta")?
+    let at = std.text.show(Host.clock())
+    let action = field(q,"action")?
+    let kind = field(action,"type")?
+    let alerts = (kind=="timer" || kind=="control" || kind=="review" || kind=="finish" || kind=="deleteTask" || kind=="tick") && field(get("prefs:general")?,"notifications")?!="0"
+    if alerts {
+        exec("CREATE TEMP TABLE IF NOT EXISTS prior_timers(k TEXT PRIMARY KEY,status TEXT)")?
+        exec("DELETE FROM prior_timers")?
+        exec("INSERT INTO prior_timers SELECT k,body->>'status' FROM records WHERE k GLOB 'timer:*'")?
+    }
+    change(action,at,tracking()?)?
+    let out = finish_tx(op,at)?
+    if alerts { timer_alerts() }
+    out
+}
+pub fn internal(kind: str) -> str needs { Host } fails { Bad } {
+    let q = one("SELECT json_object('op',lower(hex(randomblob(16))),'rev',coalesce(max(rev),0),'action',json_object('type',?1)) FROM events",kind)?
+    transact(q)?
+}
+pub fn recover() needs { Host } fails { Bad } {
+    exec("CREATE TEMP TABLE IF NOT EXISTS delta(k TEXT PRIMARY KEY,body TEXT NOT NULL)")?
+    exec("CREATE TEMP TABLE IF NOT EXISTS runtime(k TEXT PRIMARY KEY, v TEXT)")?
+    let _ = internal("recover")?
+}
+pub fn handle(q: str) -> str needs { Host } fails { Bad } {
+    let cmd = field(q,"cmd")?
+    if Host.cli() != 0 { return assistant(q,cmd)? }
+    if cmd=="load" { return snapshot()? }
+    if cmd=="dispatch" { return transact(q)? }
+    if cmd=="pending_reviews" { return pending()? }
+    if cmd=="pulse" { return pulse()? }
+    if cmd=="archive" { return archive(field(q,"kind")?)? }
+    if cmd=="cloud" || cmd=="update" { return online(q,cmd)? }
+    assistant(q,cmd)?
+}

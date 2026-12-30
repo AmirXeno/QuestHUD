@@ -1,0 +1,64 @@
+import { build } from "vite";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+const [{ output }] = await build({
+  configFile: false,
+  plugins: [
+    {
+      name: "preview-labels",
+      enforce: "pre",
+      transform(code, id) {
+        if (id.endsWith("/Updates.svelte"))
+          return {
+            map: null,
+            code: code
+              .replace("QuestHUD Next v", "QuestHUD Blood Preview v")
+              .replace(
+                "No stable release found on GitHub.",
+                "No signed Blood package in the latest release.",
+              ),
+          };
+        if (id.endsWith("/App.svelte"))
+          return {
+            map: null,
+            code: code
+              .replace("Local · {layout}", "Blood Preview · {layout}")
+              .replace(
+                "Choose your starting layout",
+                "Blood Preview · Choose your starting layout",
+              ),
+          };
+      },
+    },
+    svelte(),
+  ],
+  resolve: {
+    alias: [
+      {
+        find: /^@tauri-apps\/api\/(core|event|window)$/,
+        replacement: resolve("native/bridge.ts"),
+      },
+    ],
+  },
+  build: {
+    write: false,
+    lib: { entry: "src/main.ts", name: "QuestHUD", formats: ["iife"] },
+  },
+});
+const js = output
+  .find((v) => v.type === "chunk")
+  .code.replaceAll("</script", "<\\/script");
+const css = output
+  .filter((v) => v.type === "asset" && v.fileName.endsWith(".css"))
+  .map((v) => v.source)
+  .join("\n");
+mkdirSync("artifacts/next/ui", { recursive: true });
+writeFileSync(
+  "artifacts/next/ui/index.html",
+  "<html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'\"><title>QuestHUD Next · Blood Preview</title><style>body{margin:0;background:#171822}" +
+    css +
+    '</style></head><body><main id="root"></main><script>if(location.search.includes("test"))window.onerror=(m,s,l,c)=>chrome.webview.postMessage("!fail:"+m+" "+l+" "+c)</script><script>' +
+    js +
+    "</script></body></html>",
+);

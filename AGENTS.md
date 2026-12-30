@@ -2,9 +2,9 @@
 
 ## Experimental Blood branch
 
-For phases 0–3 use [lab/README.md](lab/README.md) and [lab/coverage.md](lab/coverage.md). Rust remains the reference at 5022ad5. Only the lab transfers the tested subset to Blood. Keep the product entry point unchanged, keep experiments under marked artifacts/runs profiles, and exclude live paths, credentials, signing, publishing and cloud sync. Run the Blood and window-specific checks documented there. Never rebuild a running endurance worker's files. Do not select a host, proceed to phase 4, merge or publish before the user's separate decision.
+For phases 0–3 use [lab/README.md](lab/README.md) and [lab/coverage.md](lab/coverage.md). Rust remains the reference at 5022ad5. The owner selected Blood Native for phases 4–7. Run the build and verification commands in README.md. Keep Blood authoritative for the preview domain and revisions. Adapt only the platform services and window bridge for each host, in preparation for ANDROID.md. Test with marked artifacts/runs folders only. Never rebuild running lab workers or pair a live account during testing. Preserve SQLite schema v1, protocol 1, submitted notDone semantics and the stable install. Do not release, sign, merge or migrate the main profile without separate approval.
 
-## Product conventions
+## Rust reference conventions
 
 Read CLAUDE.md, README.md, RECOVERY.md and RELEASING.md for existing conventions. Keep the profile identifier and history compatible across upgrades. The Svelte components present state. Rust owns recurrence, time accounting, transfers and validation.
 

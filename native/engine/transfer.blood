@@ -1,0 +1,71 @@
+namespace qh
+
+pub fn is_routine(v: str) -> bool needs { Host } fails { Bad } {
+    one(r"SELECT ?1->>'habit' IS 1 OR ?1->>'legacyOccurrence' IS 1 OR ?1->>'routine' IS NOT NULL OR ?1->>'fromRecurring' IS NOT NULL OR ?1->>'occurrence' IS NOT NULL OR ?1->>'missingRoutineId' IS NOT NULL",v)?=="1"
+}
+pub fn parts(a: str,key: str) -> Vec<str> needs { Host } fails { Bad } {
+    ids(two(r"SELECT json_group_array((value||'')) FROM json_each(?1,'$.'||?2)",a,key)?)?
+}
+pub fn transfer(a: str,d: str) needs { Host } fails { Bad } {
+    let moves = parts(a,"moves")?
+    check(field(a,"today")?==d && moves.len()>0 && moves.len()<=500,"Check day and selection")?
+    let used: Vec<str> = []
+    let dests: Vec<str> = []
+    for m in moves {
+        let id = field(m,"id")?
+        let day = field(m,"day")?
+        let t = record(id)?
+        check(!is_routine(t)? && field(t,"done")?=="" && field(t,"archived")?!="1" && field(t,"suppressed")?!="1","Choose an open non-routine task")?
+        let timer = get("timer:$id")?
+        check(timer=="" || field(timer,"status")?=="finished","Stop the active timer first")?
+        date(day)?
+        let target = "a:$day:$id"
+        let old = get(target)?
+        check(day>=d && !dests.contains(target) && !used.contains(target) && (old=="" || (field(old,"removed")?=="1" && field(old,"suppressed")?!="1" && field(old,"rescheduledOn")?!=d)),"Destination occupied or invalid")?
+        dests.push(target)
+        let sources = parts(m,"sources")?
+        if sources.is_empty() {
+            check(two("SELECT count(*) FROM records WHERE k GLOB 'a:*' AND body->>'task'=?1 AND body->>'day'>=?2 AND body->>'removed' IS NOT 1 AND body->>'suppressed' IS NOT 1",id,d)?=="0","Select source appointments")?
+        }
+        for k in sources {
+            let row = get(k)?
+            let src = field(row,"day")?
+            check(!used.contains(k) && !dests.contains(k) && k=="a:$src:$id" && field(row,"task")?==id && field(row,"removed")?!="1" && field(row,"routine")?!="1" && field(row,"suppressed")?!="1","Appointment changed")?
+            used.push(k.clone())
+            let removed = two(r"SELECT json_set(?1,'$.removed',json('true'),'$.rescheduledOn',?2)",row,d)?
+            if src==d && two(r"SELECT EXISTS(SELECT 1 FROM records r,json_each(r.body,'$.outcomes') e WHERE r.k='review:'||?1 AND r.body->>'status'='submitted' AND e.key=?2 AND e.value='notDone')",d,id)?=="1" {
+                removed=set(removed,"reviewedMove","true")?
+            }
+            put(k,removed)?
+        }
+        check(val(m,"minutes",0)?>0,"Missing duration")?
+    }
+    for m in moves { allocate(field(m,"id")?,field(m,"day")?,val(m,"minutes",0)?)? }
+}
+pub fn batch(a: str,d: str,at: str) needs { Host } fails { Bad } {
+    let changes = parts(a,"changes")?
+    check(field(a,"today")?==d && changes.len()>0 && changes.len()<=250,"Invalid day or batch size")?
+    for c in changes {
+        let kind = field(c,"kind")?
+        let id = field(c,"id")?
+        check((kind=="t" || kind=="routine") && id!="" && id.len()<200,"Unsupported item")?
+        let k = "$kind:$id"
+        let old = get(k)?
+        let create = field(c,"create")?=="1"
+        check((old=="")==create && field(old,"removed")?!="1" && field(old,"archived")?!="1" && field(old,"done")?=="" && field(old,"suppressed")?!="1","Inactive item or duplicate ID")?
+        if create {
+            old=if kind=="t" { one("SELECT json_object('created',json(?1),'board','main','column','Ready','inbox',json('true'),'priority','Normal','checklist',json('[]'))",at)? }
+            else { one("SELECT json_object('start',?1,'state','active','repeat','daily','policy','habit','minutes',30,'every',1)",d)? }
+        }
+        let fields = field(c,"fields")?
+        check(two(r"SELECT json_type(?1)='object' AND NOT EXISTS(SELECT 1 FROM json_each(?1) WHERE NOT (key='title' AND type='text' AND trim(value)!='' OR key='project' AND (type='null' OR EXISTS(SELECT 1 FROM records WHERE k='project:'||value)) OR ?2='t' AND (key='priority' AND value IN ('High','Normal','Low') OR key='estimate' AND type='integer' AND value>0 OR key='due' AND type IN ('text','null')) OR ?2='routine' AND (key='minutes' AND type='integer' AND value BETWEEN 1 AND 1440 OR key='days' AND type='array' AND json_array_length(value)>0 AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(?1,'$.days')) WHERE type!='integer' OR value NOT BETWEEN 0 AND 6))))",fields,kind)?=="1","Invalid change fields")?
+        let updated = two("SELECT json_patch(?1,?2)",old,fields)?
+        if field(fields,"days")?!="" { updated=text_field(updated,"repeat","selected")? }
+        save(k,updated,at,d)?
+        let day = field(c,"day")?
+        if day!="" {
+            check(kind=="t" && create && day>=d,"Use transfer for existing tasks")?
+            allocate(id,day,val(c,"minutes",0)?)?
+        }
+    }
+}

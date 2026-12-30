@@ -201,7 +201,7 @@
   );
   let todayIds = $derived(new Set(todayTasks.map(t => t.id)));
   let calendarIds = $derived(new Set(list("a")
-    .filter(a => a.day === today && !a.suppressed && (!a.removed || a.day < a.rescheduledOn))
+    .filter(a => a.day === today && !a.suppressed && (!a.removed || a.day < a.rescheduledOn || a.reviewedMove))
     .map(a => a.task)));
   let todayOrder = $derived(dayOrder(
     tasks.filter(t => todayIds.has(t.id) || t.occurrence === today || calendarIds.has(t.id)),
