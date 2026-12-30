@@ -1,0 +1,7 @@
+Package {
+    name: "qh", entry: "qh.main"
+    ffi: Ffi {
+        symbols: ["qh_*"]
+        windows: Link { c_sources: ["io.c"], libs: ["winsqlite3"] }
+    }
+}

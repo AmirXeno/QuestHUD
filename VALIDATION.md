@@ -1,3 +1,13 @@
+# Blood lab · 30 December 2026
+
+The [local comparison](lab/report/index.html) and [method](lab/README.md) cover a common two-window Svelte fixture with Rust 0.4.3 modules, Tauri with a Blood sidecar, and Blood with a Win32/WebView2 DLL. Production behavior outside the [coverage matrix](lab/coverage.md) remains unverified. These are isolated samples. No production updater, keys or task data were used.
+
+- Reference checkout checks passed 9 Node tests, the Svelte build with no diagnostics, and 37 offline Rust tests. Two live release tests were ignored. The Blood native suite passed two transaction tests, check and build. Lint advised grouping the adjacent string parameters in the positional SQLite adapter.
+- Windows SQLite returned NULL for the localtime modifier. Blood uses a Windows wall-clock binding for the local tracking date. The initial Tauri sidecar launcher failed to propagate a rejected schema. A startup handshake corrected that failure. All 15 final checks passed, including SQLite round trips, concurrent CLI reads, stale requests, lock contention, injected failure and recovery.
+- All 18 final UI runs reached the expected revision in both windows, with 0 failed exits and 0 tracked child PIDs remaining after the grace period. These are in-process UI timings. Physical click-through, mixed DPI, dragging and full product controls have not been independently verified.
+- 24 synthetic scale scenarios ran 24,000 edits, 2,400 detail reads and 72 measured full loads. All passed SQLite integrity and revision checks. Sample size for startup is three per condition per host. Detail lookup uses different access patterns. Results compare implementations, not languages in isolation.
+- The engine-only eight-hour trial publishes separate live evidence. Confirm status, elapsed time and continuity in artifacts/soak.json before reporting an endurance pass. No architecture decision, full migration or release was made.
+
 # Pilot validation · 15 December 2026
 
 ## Observed

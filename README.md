@@ -1,5 +1,7 @@
 # QuestHUD Next for Windows
 
+> **Experimental Blood worktree.** See the [isolated lab](lab/README.md), [offline comparison](lab/report/index.html) and [coverage matrix](lab/coverage.md). Use the lab launchers for these prototypes. The remaining instructions describe the original product and its live-profile behavior.
+
 A local Windows task manager with a main window, independently filtered floating widget and tray. No account is needed. Next is the primary application. It keeps its own profile separate from legacy Python/Qt data. Start with Windows is optional and detects existing shortcuts.
 
 [Set up the optional sync server](sync/SETUP.md) · [Database schema](sync/supabase.sql) · [Access checks](sync/verify.sql)

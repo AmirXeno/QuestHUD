@@ -1,5 +1,11 @@
 # QuestHUD development
 
+## Experimental Blood branch
+
+For phases 0–3 use [lab/README.md](lab/README.md) and [lab/coverage.md](lab/coverage.md). Rust remains the reference at 5022ad5. Only the lab transfers the tested subset to Blood. Keep the product entry point unchanged, keep experiments under marked artifacts/runs profiles, and exclude live paths, credentials, signing, publishing and cloud sync. Run the Blood and window-specific checks documented there. Never rebuild a running endurance worker's files. Do not select a host, proceed to phase 4, merge or publish before the user's separate decision.
+
+## Product conventions
+
 Read CLAUDE.md, README.md, RECOVERY.md and RELEASING.md for existing conventions. Keep the profile identifier and history compatible across upgrades. The Svelte components present state. Rust owns recurrence, time accounting, transfers and validation.
 
 - Unfinished Tasks uses src/Unfinished.svelte, src-tauri/src/unfinished.rs and the shared read protocol in assistant.rs. Keep the UI and CLI on the same eligibility rules. Forecast through a discarded edit overlay. Never persist projected occurrences.
