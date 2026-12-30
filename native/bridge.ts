@@ -68,6 +68,31 @@ export async function invoke<T>(cmd: string, args: any = {}): Promise<T> {
     if (queue.length === 1) post(data);
   });
 }
+// WebView2 owns the mouse over the client area, including the frameless
+// edges. Hand just those edge drags back to Windows for native resizing.
+if (new URLSearchParams(location.search).has("widget")) {
+  const edge = (e: PointerEvent) => {
+    const x = e.clientX < 5 ? 1 : e.clientX >= innerWidth - 5 ? 2 : 0;
+    return e.clientY < 5 ? 3 + x : e.clientY >= innerHeight - 5 ? 6 + x : x;
+  };
+  const cursors = ["", "ew", "ew", "ns", "nwse", "nesw", "ns", "nesw", "nwse"];
+  document.addEventListener("pointermove", (e) => {
+    const side = edge(e);
+    document.body.style.cursor = side ? cursors[side] + "-resize" : "";
+  });
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      const side = edge(e);
+      if (e.button === 0 && side) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        post("!size:" + side);
+      }
+    },
+    true,
+  );
+}
 document.addEventListener("pointerdown", (e) => {
   if (
     e.button === 0 &&

@@ -124,9 +124,22 @@ void handle(int i, const string &msg) {
   if (testMode && msg == "!ready") {
     ready[i] = true;
     if (ready[0] && ready[1] && ready[2]) {
+      RECT frame{}, area{};
+      GetWindowRect(views[1].h, &frame);
+      GetClientRect(views[1].h, &area);
+      ComPtr<ICoreWebView2Controller2> colors;
+      COREWEBVIEW2_COLOR bg{};
+      if (!transparentWidget || FAILED(views[1].controller.As(&colors)) ||
+          FAILED(colors->get_DefaultBackgroundColor(&bg)) || bg.A != 0 ||
+          frame.right - frame.left != area.right ||
+          frame.bottom - frame.top != area.bottom) {
+        std::ofstream("ui.error") << "Widget alpha or frame mismatch";
+        PostQuitMessage(1);
+        return;
+      }
       std::ofstream("ui.ok")
           << "main, widget, bell, load, unfinished_view, 84 appearances, "
-             "navigation, monitors, simulated startup";
+             "navigation, monitors, simulated startup, widget alpha and frame";
       PostQuitMessage(0);
     }
   }
@@ -149,6 +162,11 @@ void handle(int i, const string &msg) {
   if (msg == "!preview" && !repeatAt) {
     preview = true;
     ring();
+  }
+  if (i == 1 && !through && msg.size() == 7 && msg.rfind("!size:", 0) == 0 &&
+      msg[6] >= '1' && msg[6] <= '8') {
+    ReleaseCapture();
+    PostMessageW(h, WM_SYSCOMMAND, SC_SIZE | (msg[6] - '0'), 0);
   }
   if (msg == "!drag") {
     ReleaseCapture();

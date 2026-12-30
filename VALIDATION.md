@@ -2,6 +2,14 @@
 
 The owner selected Blood Native for the isolated Windows build. The Svelte application runs with a Blood engine and a Win32/WebView2 DLL. The [Android port](ANDROID.md) is planned. This build has no APK, public release, production profile migration or merge.
 
+## Native widget follow-up
+
+The Windows preview initially composited the translucent widget over an opaque WebView background. The host now enables DWM transparency, sets the WebView2 widget background alpha to zero and reserves no non-client frame. Edge pointer drags delegate resizing to Windows. Opacity remains a Svelte preference and applies once.
+
+The Windows smoke check now requires a transparent WebView2 controller and equal widget client and window dimensions. Both the staged build and extracted archive passed. On the desktop at 150% display scale, the client and outer rectangles both measured 568 × 734 pixels. Changing a controlled backing patch between black and white produced a median change of 128 in each RGB channel, equivalent to 49.8% opacity at a 50% setting. Physical dragging, resizing, click-through and sign-in startup still need hands-on verification.
+
+The local paired comparison and raw timings are in the ignored artifacts folder. It measures whole-process-tree RAM and CPU and end-to-end read-only CLI latency. The desktop applications used different display scales. Calendar projections warrant separate profiling before considering a cutover.
+
 ## Evidence for the preview
 
 * The [build](native/build.ps1) completed Blood check, both native transaction tests, lint and compilation. Lint emitted advisory notes about adjacent string parameters. Svelte checks had zero errors or warnings. Nine Node tests and 37 reference Rust tests passed. Two live Rust release tests were ignored.

@@ -6,6 +6,7 @@
 #include <WebView2.h>
 #include <cstdlib>
 #include <deque>
+#include <dwmapi.h>
 #include <fstream>
 #include <shellapi.h>
 #include <shlwapi.h>
@@ -51,6 +52,30 @@ wstring wide(const char *s, int n) {
     MultiByteToWideChar(CP_UTF8, 0, s, n, r.data(), len);
   return r;
 }
+// Both surfaces must preserve alpha. The CSS opacity is applied once, inside
+// the WebView. Painting an opaque window behind the page would wash it out.
+bool transparentWidget = false;
+void configureWidget(HWND h) {
+  DWMNCRENDERINGPOLICY nc = DWMNCRP_DISABLED;
+  DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &nc, sizeof(nc));
+  COLORREF none = DWMWA_COLOR_NONE;
+  DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &none, sizeof(none));
+  HRGN empty = CreateRectRgn(0, 0, -1, -1);
+  if (!empty)
+    return;
+  DWM_BLURBEHIND bb{DWM_BB_ENABLE | DWM_BB_BLURREGION, TRUE, empty, FALSE};
+  transparentWidget = SUCCEEDED(DwmEnableBlurBehindWindow(h, &bb));
+  DeleteObject(empty);
+}
+void setWidgetBackground(ICoreWebView2Controller *controller) {
+  ComPtr<ICoreWebView2Controller2> colors;
+  if (FAILED(controller->QueryInterface(IID_PPV_ARGS(&colors)))) {
+    check(E_NOINTERFACE);
+    return;
+  }
+  const COREWEBVIEW2_COLOR clear{0, 0, 0, 0}, dark{255, 21, 22, 37};
+  check(colors->put_DefaultBackgroundColor(transparentWidget ? clear : dark));
+}
 void pass(bool enable) {
   auto h = views[1].h;
   LONG_PTR style = GetWindowLongPtr(h, GWL_EXSTYLE);
@@ -60,6 +85,11 @@ void pass(bool enable) {
   } else
     SetWindowLongPtr(h, GWL_EXSTYLE,
                      style & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+  if (through != enable) {
+    configureWidget(h);
+    if (views[1].controller)
+      setWidgetBackground(views[1].controller.Get());
+  }
   through = enable;
   ShowWindow(h, SW_SHOWNOACTIVATE);
 }
@@ -83,6 +113,29 @@ void recv(int i, const wchar_t *s) {
   handle(i, msg);
 }
 LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+  // Keep the resize style but give the page the entire window rectangle.
+  if (m == WM_NCCALCSIZE &&
+      (GetWindowLongPtrW(h, GWL_STYLE) & (WS_POPUP | WS_THICKFRAME)) ==
+          (WS_POPUP | WS_THICKFRAME))
+    return 0;
+  if (h == views[1].h) {
+    if (m == WM_NCPAINT || m == WM_ERASEBKGND)
+      return 1;
+    if (m == WM_NCACTIVATE)
+      return TRUE;
+    if (m == WM_DWMCOMPOSITIONCHANGED) {
+      configureWidget(h);
+      if (views[1].controller)
+        setWidgetBackground(views[1].controller.Get());
+    }
+    if (m == WM_GETMINMAXINFO) {
+      auto limits = reinterpret_cast<MINMAXINFO *>(lp);
+      const int dpi = GetDpiForWindow(h);
+      limits->ptMinTrackSize = {MulDiv(288, dpi, 96),
+                                MulDiv(expanded ? 40 : 180, dpi, 96)};
+      return 0;
+    }
+  }
   if (m == WM_SIZE)
     for (auto &v : views)
       if (v.h == h)
@@ -155,6 +208,8 @@ void create(ICoreWebView2Environment *env, int i) {
             }
             auto &v = views[i];
             v.controller = c;
+            if (i == 1)
+              setWidgetBackground(c);
             check(c->get_CoreWebView2(&v.web));
             v.size();
             EventRegistrationToken token{};
@@ -251,7 +306,8 @@ void start() {
                   : i == 1 ? 476
                            : 195,
                   dpi, 96)};
-    AdjustWindowRectExForDpi(&r, style, FALSE, ex, dpi);
+    if (i != 1)
+      AdjustWindowRectExForDpi(&r, style, FALSE, ex, dpi);
     int w = std::min<int>(desk.right - desk.left, r.right - r.left);
     int height = std::min<int>(desk.bottom - desk.top, r.bottom - r.top);
     v.h = CreateWindowExW(
@@ -262,6 +318,8 @@ void start() {
         style, i == 1 ? desk.right - w - 16 : (desk.right + desk.left - w) / 2,
         (desk.bottom + desk.top - height) / 2, w, height, nullptr, nullptr,
         cls.hInstance, nullptr);
+    if (i == 1)
+      configureWidget(v.h);
     if (i < 2) {
       loadRect(i);
       if (!testMode)
