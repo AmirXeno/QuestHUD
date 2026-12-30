@@ -6,6 +6,21 @@
 
 **First task on resumption.** Reproduce the 30-day capacity slowdown with a synthetic, routine-heavy dataset. Measure projection cost before changing the runtime or scheduler. On identical records the Blood CLI took 200.39 ms median against 24.58 ms for the reference. With both widgets visible the measured private RAM saving was only 3.60 MiB. The small ZIP alone is insufficient reason to switch.
 
+## Resume from GitHub
+
+The [Windows x64 prerelease](https://github.com/AmirXeno/QuestHUD/releases/tag/blood-native-v0.4.3-preview.1) is an unsigned, manual evaluation package. Use the tag to reproduce this checkpoint. Use the branch for continued work.
+
+From an existing Blood worktree, confirm the branch and inspect local changes before pulling. If the checkout is dirty or has diverged, preserve local work and review the difference before proceeding.
+
+```powershell
+git status --short --branch
+git fetch origin experimental/blood-backend --tags
+git log --oneline --left-right HEAD...origin/experimental/blood-backend
+git pull --ff-only origin experimental/blood-backend
+```
+
+For a fresh checkout, run `git clone --branch experimental/blood-backend https://github.com/AmirXeno/QuestHUD.git QuestHUD-Blood` into an unused directory. Build and test with disposable data as described below. Personal profiles and raw benchmark artifacts stay local.
+
 ## Find the right code
 
 | Commit | What it establishes |

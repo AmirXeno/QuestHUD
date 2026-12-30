@@ -1,6 +1,6 @@
 # QuestHUD Windows lab · phases 0–3
 
-Local experiment from QuestHUD Next 0.4.3 (`5022ad5`). The user subsequently chose [Blood Native](../native/README.md). This directory retains the original comparison. No cutover, release, signing or production synchronization is part of this branch.
+Local experiment from QuestHUD Next 0.4.3 (`5022ad5`). The user subsequently chose [Blood Native](../native/README.md). This directory retains the original comparison. The lab has no cutover, release signing or production synchronization. The separate Native preview is documented in the [handoff](../BLOOD-HANDOFF.md).
 
 [Open the offline report](report/index.html) in a browser. The report embeds the measured foreground summaries. The raw links and endurance plot use local files produced by the commands below.
 

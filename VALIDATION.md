@@ -1,6 +1,6 @@
 # Blood Native preview · 31 December 2026
 
-The owner selected Blood Native for the isolated Windows build. The Svelte application runs with a Blood engine and a Win32/WebView2 DLL. The [Android port](ANDROID.md) is planned. This build has no APK, public release, production profile migration or merge.
+The owner selected Blood Native for the isolated Windows build. The Svelte application runs with a Blood engine and a Win32/WebView2 DLL. The [Android port](ANDROID.md) is planned. The unsigned Windows prerelease is for manual evaluation. The Android build, production profile migration and merge remain pending.
 
 ## Native widget follow-up
 
