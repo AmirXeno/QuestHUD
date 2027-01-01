@@ -37,7 +37,15 @@ Copy-Item artifacts/sdk/webview/NOTICE.txt "$stage/WEBVIEW-NOTICE.txt"
 Copy-Item native/windows/update.ps1,native/README.md $stage
 node native/ui.mjs
 Assert-NativeBuild 'Svelte'
-clang-cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /LD /D_CRT_SECURE_NO_WARNINGS /Iartifacts/sdk/webview/build/native/include native/windows/webview.cpp /Foartifacts/preview.obj "/Fe$stage/qh-webview.dll" /link /IMPLIB:artifacts/preview.lib artifacts/sdk/webview/build/native/x64/WebView2LoaderStatic.lib user32.lib ole32.lib shell32.lib shlwapi.lib advapi32.lib version.lib oleaut32.lib dwmapi.lib gdi32.lib
+# Hosted LLVM can lag behind the STL bundled with Visual Studio.
+$hostCompiler = 'clang-cl.exe'
+if ($env:GITHUB_ACTIONS -eq 'true') {
+ $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+ if (!$vs) { throw 'MSVC x64 build tools unavailable' }
+ & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+ $hostCompiler = 'cl.exe'
+}
+& $hostCompiler /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /LD /D_CRT_SECURE_NO_WARNINGS /Iartifacts/sdk/webview/build/native/include native/windows/webview.cpp /Foartifacts/preview.obj "/Fe$stage/qh-webview.dll" /link /IMPLIB:artifacts/preview.lib artifacts/sdk/webview/build/native/x64/WebView2LoaderStatic.lib user32.lib ole32.lib shell32.lib shlwapi.lib advapi32.lib version.lib oleaut32.lib dwmapi.lib gdi32.lib
 Assert-NativeBuild 'Windows host'
 Push-Location native/engine
 try {
