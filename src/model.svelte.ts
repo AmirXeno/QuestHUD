@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { SvelteMap } from "svelte/reactivity";
 export type Row = Record<string, any>;
 export type Task = Row & { id: string; title: string };
 export type Cmd =
@@ -66,15 +67,33 @@ export const baseBoard = {
   columns: ["Backlog", "Ready", "In progress", "Waiting", "Done"],
 };
 export const planGroups = ["period", "goal", "project", "routine"];
+// Subscribe lists to their own keys and rows. A timer patch should not
+// re-enumerate task, review and appointment history in both windows.
+const groupKeys = new SvelteMap<string, string[]>();
+function indexRows(rows: Snapshot["rows"], replace = false) {
+  if (replace) groupKeys.clear();
+  const added = new Map<string, string[]>();
+  for (const key of Object.keys(rows)) {
+    if (!replace && Object.hasOwn(model.rows, key)) continue;
+    const i = key.indexOf(":");
+    if (i < 0) continue;
+    const group = key.slice(0, i);
+    let keys = added.get(group);
+    if (!keys) added.set(group, (keys = []));
+    keys.push(key);
+  }
+  for (const [group, keys] of added)
+    groupKeys.set(group, replace ? keys : (groupKeys.get(group) ?? []).concat(keys));
+}
 export function list(group: string, includeTrash = false): Task[] {
-  return Object.entries(model.rows)
-    .filter(
-      ([k, v]) =>
-        k.startsWith(group + ":") &&
-        !v.purged &&
-        (includeTrash || !v.removed || !planGroups.includes(group)),
-    )
-    .map(([k, v]) => ({ ...v, id: k.slice(group.length + 1) }) as Task);
+  const rows: Task[] = [];
+  const hideRemoved = !includeTrash && planGroups.includes(group);
+  for (const key of groupKeys.get(group) ?? []) {
+    const v = model.rows[key];
+    if (!v.purged && !(hideRemoved && v.removed))
+      rows.push({ ...v, id: key.slice(group.length + 1) } as Task);
+  }
+  return rows;
 }
 export const read = (k: string) => {
   const row = model.rows[k];
@@ -123,6 +142,7 @@ export async function win(action: string) {
 export async function reload() {
   const s = await invoke<Snapshot>("load");
   if (s.rev >= model.rev) {
+    indexRows(s.rows, true);
     model.rows = s.rows;
     model.rev = s.rev;
   }
@@ -134,6 +154,7 @@ function patch(s: Snapshot) {
     void reload();
     return;
   }
+  indexRows(s.rows);
   Object.assign(model.rows, s.rows);
   model.rev = s.rev;
 }

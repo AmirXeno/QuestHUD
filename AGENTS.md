@@ -2,7 +2,7 @@
 
 ## Experimental Blood branch
 
-Start with [BLOOD-HANDOFF.md](BLOOD-HANDOFF.md). Migration is paused. Resume with the paired calendar benchmark when the owner requests further development.
+Start with [BLOOD-HANDOFF.md](BLOOD-HANDOFF.md). Windows preview development resumed on 1 January 2027. The Windows release includes independent Rust and Blood packages. Preserve both profiles and update channels. Use the project Blood 0.0.29 compiler and matching skill from [toolchain.ps1](native/toolchain.ps1). Run the calendar comparison and WebView2 navigation checks in [README.md](README.md) when changing forecasting or scheduling.
 
 For phases 0–3 use [lab/README.md](lab/README.md) and [lab/coverage.md](lab/coverage.md). Rust remains the reference at 5022ad5. The owner selected Blood Native for phases 4–7. Run the build and verification commands in README.md. Keep Blood authoritative for the preview domain and revisions. Adapt only the platform services and window bridge for each host, in preparation for ANDROID.md. Test with marked artifacts/runs folders only. Never rebuild running lab workers or pair a live account during testing. Preserve SQLite schema v1, protocol 1, submitted notDone semantics and the stable install. Do not release, sign, merge or migrate the main profile without separate approval.
 

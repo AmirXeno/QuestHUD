@@ -8,6 +8,7 @@ src-tauri/gen/
 *.log
 .env*
 artifacts/
+.agents/skills/blood/
 quests.json
 backups/
 *.pem

@@ -68,6 +68,21 @@ export async function invoke<T>(cmd: string, args: any = {}): Promise<T> {
     if (queue.length === 1) post(data);
   });
 }
+// Only the main WebView controls the native caption.
+if (new URLSearchParams(location.search).has("main")) {
+  window.addEventListener("DOMContentLoaded", () => {
+    const app = document.querySelector(".app");
+    if (!app) return;
+    let last = "";
+    const update = () => {
+      const mode = app.classList.contains("light") ? "light" : "dark";
+      if (mode !== last) post("!caption:" + mode);
+      last = mode;
+    };
+    new MutationObserver(update).observe(app, { attributeFilter: ["class"] });
+    update();
+  });
+}
 // WebView2 owns the mouse over the client area, including the frameless
 // edges. Hand just those edge drags back to Windows for native resizing.
 if (new URLSearchParams(location.search).has("widget")) {
@@ -127,6 +142,35 @@ if (new URLSearchParams(location.search).has("test")) {
       post("!fail:" + document.body.innerText.slice(0, 250));
     else {
       if (!widget && !bell) {
+        if (snap.rows["prefs:lab"]?.navigation) {
+          // Measure a real page change through Svelte and WebView2. Wait for
+          // the fixture rows, including layout, before starting another trip.
+          const visit = (title: string, ready: () => boolean) =>
+            new Promise<number>((resolve) => {
+              const button = document.querySelector<HTMLButtonElement>(
+                'aside button[title="' + title + '"]',
+              )!;
+              const observer = new MutationObserver(() => {
+                if (button.classList.contains("active") && ready()) {
+                  observer.disconnect();
+                  resolve(performance.now() - start);
+                }
+              });
+              observer.observe(document.body, { childList: true, subtree: true });
+              const start = performance.now();
+              button.click();
+            });
+          for (let i = 0; i < 26; i++) {
+            const elapsed = await visit("Unfinished Tasks", () => {
+              const rows = document.querySelectorAll<HTMLElement>(
+                'section.queue input[aria-label^="Select Task t"]',
+              );
+              return rows.length === 10 && rows[9].offsetWidth > 0;
+            });
+            post("!navigation:" + elapsed.toFixed(2));
+            await visit("Today", () => !document.querySelector("section.queue"));
+          }
+        }
         const current = await invoke<any>("load");
         async function put(key: string, value: unknown) {
           const r = await invoke<any>("dispatch", {
@@ -174,6 +218,50 @@ if (new URLSearchParams(location.search).has("test")) {
           }
         }
         if (count !== 84) throw Error("Incomplete appearance test");
+        if (snap.rows["prefs:lab"]?.checkCounts) {
+          const openPage = (page: string) =>
+            document.querySelector<HTMLButtonElement>('aside button[title="' + page + '"]')!.click();
+          const verifyCounts = async (n: number, lanes?: number[]) => {
+            await invoke("load");
+            const page = lanes ? "Board" : "All tasks";
+            const badge = document.querySelector('aside button[title="' + page + '"] small');
+            const heading = document.querySelector(".heading .task-count");
+            if (Number(badge?.textContent) !== n ||
+                heading?.textContent?.trim() !== n + (n === 1 ? " task" : " tasks") ||
+                document.querySelectorAll(".main article[data-task]").length !== n)
+              throw Error("Mismatched task count on " + page + ", expected " + n);
+            if (lanes) {
+              const columns = document.querySelectorAll(".lane");
+              if (columns.length !== lanes.length) throw Error("Missing columns");
+              columns.forEach((col, i) => {
+                if (Number(col.querySelector(".task-count")?.textContent) !== lanes[i] ||
+                    col.querySelectorAll("article[data-task]").length !== lanes[i])
+                  throw Error("Mismatched lane count " + i);
+              });
+            }
+          };
+          const search = (value: string) => {
+            const input = document.querySelector<HTMLInputElement>("#search")!;
+            input.value = value;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          };
+          openPage("Board");
+          await verifyCounts(2, [0, 1, 0, 0, 1]);
+          search("Alpha");
+          await verifyCounts(1, [0, 1, 0, 0, 0]);
+          search("");
+          const board = document.querySelector<HTMLSelectElement>('select[aria-label="Board"]')!;
+          board.value = "work";
+          board.dispatchEvent(new Event("change", { bubbles: true }));
+          await verifyCounts(1, [1, 0]);
+          await put("t:new", { title: "New", board: "work", column: "Queued" });
+          await verifyCounts(2, [2, 0]);
+          openPage("All tasks");
+          await verifyCounts(5);
+          search("no matches");
+          await verifyCounts(0);
+          post("!counts-ok");
+        }
         const nav = document.querySelectorAll<HTMLButtonElement>(
           "aside button[title]",
         );

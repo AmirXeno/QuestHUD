@@ -117,6 +117,13 @@ void bell(bool snooze) {
 }
 void handle(int i, const string &msg) {
   auto h = views[i].h;
+  if (i == 0 && (msg == "!caption:dark" || msg == "!caption:light")) {
+    darkCaption = msg == "!caption:dark";
+    // Caption and text colors are documented as set-only DWM attributes.
+    if (configureCaption(h) && testMode)
+      testedCaptions |= darkCaption ? 1 : 2;
+    return;
+  }
   if (testMode && msg.rfind("!fail:", 0) == 0) {
     std::ofstream("ui.error") << msg.substr(6);
     PostQuitMessage(1);
@@ -124,6 +131,11 @@ void handle(int i, const string &msg) {
   if (testMode && msg == "!ready") {
     ready[i] = true;
     if (ready[0] && ready[1] && ready[2]) {
+      if (testedCaptions != 3) {
+        std::ofstream("ui.error") << "Title bar did not follow both appearance modes";
+        PostQuitMessage(1);
+        return;
+      }
       RECT frame{}, area{};
       GetWindowRect(views[1].h, &frame);
       GetClientRect(views[1].h, &area);
@@ -139,7 +151,7 @@ void handle(int i, const string &msg) {
       }
       std::ofstream("ui.ok")
           << "main, widget, bell, load, unfinished_view, 84 appearances, "
-             "navigation, monitors, simulated startup, widget alpha and frame";
+             "navigation, monitors, simulated startup, widget alpha and frame, dark/light caption";
       PostQuitMessage(0);
     }
   }

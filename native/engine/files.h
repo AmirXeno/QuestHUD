@@ -130,6 +130,8 @@ static int archive_file(const char *op, const char *arg, size_t n) {
     return problem("Could not open backup");
   }
   sqlite3_exec(other, "PRAGMA trusted_schema=OFF", NULL, NULL, NULL);
+  if (restore)
+    clear_plans();
   int ok = restore ? (valid(other) && duplicate(db, other))
                    : (duplicate(other, db) && valid(other));
   sqlite3_close(other);

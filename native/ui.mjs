@@ -53,9 +53,10 @@ const css = output
   .filter((v) => v.type === "asset" && v.fileName.endsWith(".css"))
   .map((v) => v.source)
   .join("\n");
-mkdirSync("artifacts/next/ui", { recursive: true });
+const stage = process.env.QH_CANDIDATE === "1" ? "artifacts/candidate" : "artifacts";
+mkdirSync(stage + "/next/ui", { recursive: true });
 writeFileSync(
-  "artifacts/next/ui/index.html",
+  stage + "/next/ui/index.html",
   "<html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'\"><title>QuestHUD Next · Blood Preview</title><style>body{margin:0;background:#171822}" +
     css +
     '</style></head><body><main id="root"></main><script>if(location.search.includes("test"))window.onerror=(m,s,l,c)=>chrome.webview.postMessage("!fail:"+m+" "+l+" "+c)</script><script>' +

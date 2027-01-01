@@ -2,11 +2,12 @@
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 $files=@('QuestHUD-Blood.exe','qh-webview.dll','libsodium.dll','ui/index.html','update.ps1','SODIUM-LICENSE.txt','WEBVIEW-LICENSE.txt','WEBVIEW-NOTICE.txt','README.md')
-$target=Join-Path $PWD 'artifacts/QuestHUD-Blood-win-x64.zip'
+$stage = if ($env:QH_CANDIDATE -eq '1') { 'artifacts/candidate' } else { 'artifacts' }
+$target=Join-Path $PWD "$stage/QuestHUD-Blood-win-x64.zip"
 $package=[IO.Compression.ZipFile]::Open($target+'.tmp',[IO.Compression.ZipArchiveMode]::Create)
 try{
  foreach($name in $files){
-  $path=(Resolve-Path -LiteralPath "artifacts/next/$name").Path
+  $path=(Resolve-Path -LiteralPath "$stage/next/$name").Path
   [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($package,$path,$name)
  }
 }finally{$package.Dispose()}
@@ -16,7 +17,7 @@ try{
  foreach($entry in $archive.Entries){
   $stream=$entry.Open()
   try{$hash=(Get-FileHash -InputStream $stream).Hash}finally{$stream.Dispose()}
-  if($hash -ne (Get-FileHash -LiteralPath "artifacts/next/$($entry.FullName)").Hash){throw 'Archive hash mismatch'}
+  if($hash -ne (Get-FileHash -LiteralPath "$stage/next/$($entry.FullName)").Hash){throw 'Archive hash mismatch'}
  }
 }finally{$archive.Dispose()}
 [IO.File]::Move($target+'.tmp',$target,$true)

@@ -1,14 +1,22 @@
 # QuestHUD Blood Native handoff
 
-**Checkpoint · 31 December 2026 · Windows x64 · experimental/blood-backend**
+**Checkpoint · 1 January 2027 · Windows x64 · experimental/blood-backend**
 
-**Decision.** Keep Rust/Tauri 0.4.3 as the daily application. Blood Native is the chosen experiment. The owner deferred full migration until the toolchain and implementation mature. Keep the two profiles independent, leave preview sync disconnected and wait for a new decision before any cutover. An Android port is [planned](ANDROID.md). No APK has been built.
+**Release decision.** Ship Blood alongside the Rust application from 0.4.4. The two apps have independent profiles. Updates stay within the current app. Keep the project compiler pinned and test upgrades separately. An Android port is [planned](ANDROID.md). No APK has been built.
 
-**First task on resumption.** Reproduce the 30-day capacity slowdown with a synthetic, routine-heavy dataset. Measure projection cost before changing the runtime or scheduler. On identical records the Blood CLI took 200.39 ms median against 24.58 ms for the reference. With both widgets visible the measured private RAM saving was only 3.60 MiB. The small ZIP alone is insufficient reason to switch.
+**Current work.** Development resumed from `9ba1a2d`. The new Windows build is in `artifacts/next`, with the verified unsigned ZIP in `artifacts`. The separate release candidate builds in `artifacts/candidate/next`. Both share one preview profile. Quit the other tray process before launching. The published prerelease predates this rewrite. The project pins Blood 0.0.29 and the bundled skill. Check the user installation separately.
+
+**Windows and long histories.** The main WebView reports its effective mode to the host. Windows now paints the native title bar dark or light with system colors under high contrast. Tests verified both caption colors. The Svelte store indexes keys by group, the dashboard uses appointment sets and the Unfinished query filters eligible tasks before aggregating their time. See [validation](VALIDATION.md) for the Rust 0.4.3 comparison and [README.md](README.md) for reproduction.
+
+**Calendar results.** A synthetic 100-routine forecast over 30 days fell from 1,576 to 13.5 ms median in the persistent engine. The measured statement count fell from 66,429 to 12. The Unfinished Tasks page went from 211 to 14 ms median through layout in hidden WebView2 windows. See [validation](VALIDATION.md) for CLI times, p95, additional scenarios, methodology and regressions. The new fixture differs from the December desktop comparison.
+
+**How it works.** Calendar reads use one SQLite snapshot and a single projection query. The writer and preview share the recurrence predicate. A pending after-completion or consolidated routine blocks later occurrences until completion. Check dates before the visible range for these policies. Keep every eligible visible date for habits and independent tasks. Preserve rollback for temporary scheduling loads and the offline edit overlay. The owner keeps up to 24 prepared statements, clears bindings after each use and releases plans before restore or shutdown. No query results are cached.
+
+**Next checks.** Repeat with dense submitted review histories, monitor actual frame presentation, main/widget convergence after sleep and sustained memory use in the full preview. The task-list and Unfinished paths improved on the large fixture. Full snapshot latency stayed roughly flat. Test actual timezone transitions independently from the simulated wall-clock jumps. Keep the stable app and both real profiles out of the lab.
 
 ## Resume from GitHub
 
-The [Windows x64 prerelease](https://github.com/AmirXeno/QuestHUD/releases/tag/blood-native-v0.4.3-preview.1) is an unsigned, manual evaluation package. Use the tag to reproduce this checkpoint. Use the branch for continued work.
+The [Windows x64 prerelease](https://github.com/AmirXeno/QuestHUD/releases/tag/blood-native-v0.4.3-preview.1) is an unsigned, manual evaluation package. Use the tag to reproduce the December release. Use the branch and preserve uncommitted files for continued work.
 
 From an existing Blood worktree, confirm the branch and inspect local changes before pulling. If the checkout is dirty or has diverged, preserve local work and review the difference before proceeding.
 
@@ -23,12 +31,15 @@ For a fresh checkout, run `git clone --branch experimental/blood-backend https:/
 
 ## Find the right code
 
+The Board and All tasks badges in [App.svelte](src/App.svelte) follow the selected board and active filters. Count the visible results including completed cards. Per-column counts use the rendered lanes. The [GUI test](native/tests/gui.py) verifies counts after search, board changes and live edits. The two application profiles remain independent. Check for divergence before any separately approved transfer.
+
 | Commit | What it establishes |
 |---|---|
 | `5022ad5` | Rust/Tauri 0.4.3 baseline. Use this commit for historical comparisons even if main moves. |
 | `d6a132d` | Three-host comparison in [lab](lab/README.md). This is a limited UI and engine fixture. |
 | `7a830b0` | Full Svelte preview, Blood domain, Windows adapters, Missed behavior, recovery and packaging. |
-| `0697cbc` | Transparent widget, frameless client area, resize handling and Windows smoke checks. Last runtime change at this checkpoint. |
+| `0697cbc` | Transparent widget, frameless client area, resize handling and Windows smoke checks. Last runtime change in the December prerelease. |
+| `9ba1a2d` | Starting point for the 0.0.29 paired measurements. The baseline and optimized engines used the same compiler. |
 
 Start with [AGENTS.md](AGENTS.md), [preview build instructions](README.md), [verification evidence](VALIDATION.md) and [recovery](RECOVERY.md). The Rust conventions in [CLAUDE.md](CLAUDE.md) apply to the retained reference. The Blood preview has a separate build. Do not run the production release workflow to build this experiment.
 
@@ -50,7 +61,7 @@ Start with [AGENTS.md](AGENTS.md), [preview build instructions](README.md), [ver
 - **Skipped** leaves an open task available for manual planning and excludes it from Smart Schedule. Skipping a whole review is distinct. Routines retain their recurrence. Reopening a review must preserve history. Split parts move together or all roll back. Keep Today ordering by date separate from Board rank.
 - The widget originally composited 50% CSS opacity against opaque white. Windows now enables DWM transparency, sets the widget WebView background alpha to zero and removes the non-client inset. The app applies opacity once. At 150% scaling, both client and outer window were 568 × 734 px. A black/white backing test measured 49.8% opacity at a 50% setting. Keep the controller alpha and frame assertions when updating the SDK.
 
-## Evidence and limitations
+## December evidence and limitations
 
 ### Paired desktop comparison
 
@@ -87,7 +98,7 @@ The owner accepted the lab p99 trade-off for personal use. Keep recording tails.
 
 The [full preview benchmark](native/tests/measure.py) used a persistent pipe and 50 reviewed tasks. At 10,000 tasks, edit p50/p95/p99 were 0.716/0.985/1.170 ms. Median load, Unfinished view and ten-task proposal were 28.08, 37.54 and 38.63 ms. Only ten samples were collected per heavy query. This fixture did not seed active routine templates. See [all sizes](VALIDATION.md). Do not compare these numbers directly to one-shot CLI times.
 
-The earlier engine-only eight-hour run was **in progress** at 25,286 seconds, 422 samples and a 60.3 s maximum gap. Run `python lab/verify.py --soak` if the local evidence exists. Exit 2 means still running. Verify completion, continuity and memory trend before claiming a pass. Never rebuild running workers. Even a pass covers only the three lab engines.
+The earlier engine-only eight-hour run passed the continuity check with 481 samples over 28,800 seconds and a maximum gap of 60.3 s. See [validation](VALIDATION.md) for memory observations. This covers only the three original lab engines. Never rebuild running workers.
 
 Local evidence, when retained, lives under the ignored `artifacts/` directory in `live-report.html`, `live-reads.csv`, `live-resources.csv`, `preview-timings.json`, `results.zip` and `soak.json`. This handoff retains the summaries independently of that directory.
 
@@ -95,7 +106,9 @@ Local evidence, when retained, lives under the ignored `artifacts/` directory in
 
 The tested unsigned Windows ZIP was 686,650 bytes. The nine extracted files totalled 1,501,767 bytes. The Blood EXE was 493,056 bytes, the host DLL 440,832, libsodium 349,184 and the bundled UI 202,685. The ZIP excludes the system WebView2 Runtime, Windows SQLite, profile, cache and backups. Distribute the complete archive. Its SHA-256 at this checkpoint was `C6CE4B11981B17B921B2B40F814AC8BEBCF75008CCE86A1A556364A1E7D5E9A9`. A fresh build may produce a different digest.
 
-## Priorities for the next agent
+## Original priorities from 31 December
+
+Items 1–4 motivated the January implementation and measurements above. The original hypotheses and criteria below are retained for comparison. Items 5–7 remain open.
 
 1. **P0 · Establish a reproducible regression test.** Extend [measure.py](native/tests/measure.py) with active habit, independent, consolidate and after-completion routines, missed dates, time off, DST and boundary cases. Compare 0, 20 and 100 routines over 1, 7, 8, 30 and 90 days. Use the same generated rows, clock, machine, display scale and power mode. Measure CLI and persistent engine separately. Capture p50/p95, CPU time, statement counts, rows visited and peak USS. Use more samples before interpreting p99.
 2. **P1 · Reduce calendar work first.** Trace `assistant → query → calendar → generate → generate_range`. The CLI clones SQLite for projections. Each projected date enumerates routines. Each range currently queries open tasks even for policies that do not use pending work. JSON helpers also prepare many SQLite statements. These are hypotheses to profile. First try restricting the pending-task lookup to after and consolidate. Then measure preloading active routines, time off and pending tasks once per request. Preserve date order and update pending state as simulated occurrences appear. Calling generate only on the last day would skip intermediate habits. Keep projection rollback on both success and failure.
@@ -107,23 +120,29 @@ The tested unsigned Windows ZIP was 686,650 bytes. The nine extracted files tota
 
 ## Rebuild and verify
 
-Use Windows 11 x64, PowerShell 7, Windows SDK and MSVC linker, LLVM, Blood 0.0.26, Node/npm, Python 3 and WebView2. The build pins WebView2 SDK 1.0.3537.50 and libsodium 1.0.20. Check the SQLite runtime for ordered JSON aggregates. The reference needs Rust/Cargo. Record tool versions and rerun the unchanged baseline before trying a newer Blood compiler or revising the implementation.
+Use Windows 11 x64, PowerShell 7, Windows SDK and MSVC linker, LLVM, Blood 0.0.29, Node/npm, Python 3 and WebView2. The build pins WebView2 SDK 1.0.3537.50 and libsodium 1.0.20. Check the SQLite runtime for ordered JSON aggregates. The reference needs Rust/Cargo. Record tool versions and rerun the unchanged baseline before trying a newer Blood compiler or revising the implementation. [README.md](README.md) includes the paired tests and optional offline setup.
 
 Use a clean experimental worktree. If the branch exists locally without a checkout, run `git worktree add ../QuestHUD-Blood experimental/blood-backend` from the stable repository. Check `git worktree list` first. Quit the preview via its tray before replacing loaded files. The commands below are for the experimental root.
 
 ```powershell
 git status --short --branch
 git log -4 --oneline
+$env:QH_CANDIDATE = '0'
+./native/toolchain.ps1
 npm ci
 npm test
 npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo build --locked --manifest-path src-tauri/Cargo.toml --bin questhud-next --features custom-protocol
 ./native/build.ps1
 python -X utf8 native/tests/engine.py
 python -X utf8 native/tests/workflows.py
 python -X utf8 native/tests/records.py
 python -X utf8 native/tests/sync.py
 python -X utf8 native/tests/gui.py
+python -X utf8 native/tests/calendar_checks.py --rust
+python -X utf8 native/tests/maintenance.py
+python -X utf8 native/tests/navigation.py
 python -X utf8 native/tests/measure.py
 ./native/package.ps1
 python -X utf8 native/tests/gui.py --package

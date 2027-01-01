@@ -1,7 +1,7 @@
 # Launched without elevation by the Windows host. No signing or upload capability.
 param([string]$Result,[string]$Version='',[int]$OwnerPid=0,[switch]$SelfTest)
 $ErrorActionPreference='Stop'
-$current='0.4.3'
+$current='0.4.4'
 $asset='QuestHUD-Blood-win-x64.zip'
 $files=@('QuestHUD-Blood.exe','qh-webview.dll','libsodium.dll','ui/index.html','update.ps1','SODIUM-LICENSE.txt','WEBVIEW-LICENSE.txt','WEBVIEW-NOTICE.txt','README.md')
 $public=[Convert]::FromBase64String('GkVZtxGXxnfnKrzn1BRFc2HWPqk4YWKsmdrTad4izXY=')

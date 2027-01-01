@@ -1,7 +1,8 @@
 from pathlib import Path
 import datetime as dt,os,subprocess as sp,json,uuid,sqlite3,shutil,sys
 ROOT=Path(__file__).resolve().parents[2]
-EXE=ROOT/'artifacts/next/QuestHUD-Blood.exe'
+STAGE=ROOT/('artifacts/candidate' if os.getenv('QH_CANDIDATE')=='1' else 'artifacts')
+EXE=STAGE/'next/QuestHUD-Blood.exe'
 home=ROOT/'artifacts/runs'/('preview-'+uuid.uuid4().hex)
 home.mkdir(parents=True)
 (home/'.questhud-lab').touch()
@@ -13,12 +14,14 @@ def start():
 def stop():
     p.stdin.close()
     assert p.wait(10)==0
-def raw(**q):
-    p.stdin.write(json.dumps(q,ensure_ascii=False)+'\n')
-    p.stdin.flush()
-    s=p.stdout.readline()
-    assert s,(p.poll(),q)
+def exchange(process,q):
+    process.stdin.write(json.dumps(q,ensure_ascii=False)+'\n')
+    process.stdin.flush()
+    s=process.stdout.readline()
+    assert s,(process.poll(),q)
     return json.loads(s)
+def raw(**q):
+    return exchange(p,q)
 def req(cmd,**q):
     out=raw(cmd=cmd,**q)
     assert not isinstance(out,dict) or 'error' not in out,(cmd,q,out)
@@ -29,8 +32,8 @@ def act(type,**kw):
     return req('dispatch',op=uuid.uuid4().hex,rev=snap()['rev'],action=dict(type=type,**kw))['rows']
 def put(key,**kw):
     return act('put',key=key,value=kw)
-def cli(**q):
-    r=sp.run([EXE,'--questhud-json'],input=json.dumps(q)+'\n',text=True,encoding='utf8',capture_output=True,env=env,timeout=20)
+def cli(executable=None,**q):
+    r=sp.run([executable or EXE,'--questhud-json'],input=json.dumps(q)+'\n',text=True,encoding='utf8',capture_output=True,env=env,timeout=90)
     assert r.returncode==0,(r.returncode,r.stderr)
     return json.loads(r.stdout)
 def test():

@@ -162,7 +162,7 @@ typedef struct {
 static DWORD WINAPI perform(void *v) {
   Request *q = v;
   HINTERNET agent =
-                WinHttpOpen(L"QuestHUD-Blood/0.4.3",
+                WinHttpOpen(L"QuestHUD-Blood/0.4.4",
                             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0),
             conn = NULL, h = NULL;
   if (!agent)

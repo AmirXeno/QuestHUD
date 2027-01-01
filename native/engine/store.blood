@@ -14,7 +14,7 @@ pub fn check(ok: bool, message: str) needs { Host } fails { Bad } {
 }
 pub fn error_reply() -> str needs { Host } {
     let msg = result(Host.reason()) catch { Bad {} => "Operation failed" }
-    one("SELECT json_object('error',?1,'protocol',1,'version','0.4.3')",msg) catch { Bad {} => "{\"error\":\"Database failure\"}" }
+    one("SELECT json_object('error',?1,'protocol',1,'version','0.4.4')",msg) catch { Bad {} => "{\"error\":\"Database failure\"}" }
 }
 pub fn ids(s: str) -> Vec<str> fails { Bad } {
     std.json.decode<Vec<str>>(s) catch { std.json.Bad { .. } => fail Bad {} }
@@ -61,7 +61,10 @@ pub fn snapshot() -> str needs { Host } fails { Bad } {
     sql("SELECT json_object('rev',(SELECT coalesce(max(rev),0) FROM events),'rows',json_group_object(k,json(body))) FROM records")?
 }
 pub fn tracking() -> str needs { Host } fails { Bad } {
-    one(r"SELECT date(?1,'unixepoch','-'||min(23,max(0,coalesce((SELECT json_extract(body,'$.boundary') FROM records WHERE k='prefs:general'),4)))||' hours')",std.text.show(Host.local_seconds()))?
+    tracking_at(std.text.show(Host.local_seconds()))?
+}
+pub fn tracking_at(wall: str) -> str needs { Host } fails { Bad } {
+    one(r"SELECT date(?1,'unixepoch','-'||min(23,max(0,coalesce((SELECT json_extract(body,'$.boundary') FROM records WHERE k='prefs:general'),4)))||' hours')",wall)?
 }
 pub fn date(d: str) needs { Host } fails { Bad } {
     check(d.len()==10 && one("SELECT date(?1,'+0 days')",d)? == d,"Invalid calendar date")?

@@ -16,8 +16,33 @@
 static char message[1024];
 static void (*notify)(const char *, size_t);
 static int testing, guest;
+// Diagnostics are opt-in and restricted to marked synthetic profiles.
+static int trace_sql;
+static int64_t statements, fullscan, vm_steps;
 static wchar_t home[4096];
 static sqlite3 *db;
+// Only the persistent owner keeps statements. No cached results or borrowed
+// Blood buffers survive a call. sqlite3_prepare_v2 handles schema invalidation.
+enum { PLAN_COUNT = 24 };
+static sqlite3_stmt *plans[PLAN_COUNT];
+static void clear_plans(void) {
+  for (int i = 0; i < PLAN_COUNT; ++i) {
+    sqlite3_finalize(plans[i]);
+    plans[i] = NULL;
+  }
+}
+static sqlite3_stmt *take_plan(const char *sql, size_t len) {
+  for (int i = 0; i < PLAN_COUNT && plans[i]; ++i) {
+    const char *text = sqlite3_sql(plans[i]);
+    if (text && strlen(text) == len && !memcmp(sql, text, len)) {
+      sqlite3_stmt *s = plans[i];
+      memmove(plans + 1, plans, i * sizeof(*plans));
+      plans[0] = s;
+      return s;
+    }
+  }
+  return NULL;
+}
 static HANDLE lock;
 static char *buf;
 static size_t cap;
@@ -75,6 +100,7 @@ int qh_open(void) {
         !SetCurrentDirectoryW(home) ||
         GetFileAttributesW(L".questhud-lab") == INVALID_FILE_ATTRIBUTES)
       return 1;
+    trace_sql = _wgetenv(L"QH_LAB_SQL") != NULL;
   } else {
     if (FAILED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, home)))
       return 1;
@@ -119,6 +145,7 @@ int qh_open(void) {
   return code;
 }
 void qh_close(void) {
+  clear_plans();
   sqlite3_close(db);
   if (lock)
     CloseHandle(lock);
@@ -137,6 +164,7 @@ int64_t qh_clock(void) {
   return (x.QuadPart - 116444736000000000ULL) / 10000;
 }
 int qh_read(void) {
+  statements = fullscan = vm_steps = 0;
   if (next_msg) {
     const char *p = 0;
     int n = next_msg(&p);
@@ -164,6 +192,8 @@ void qh_copy(char *out, size_t n) {
     memcpy(out, buf, n);
 }
 void qh_send(const char *p, size_t n) {
+  if (trace_sql)
+    fprintf(stderr, "SQL %lld %lld %lld\n", statements, fullscan, vm_steps);
   if (reply) {
     reply(p, n);
     return;
@@ -174,8 +204,18 @@ void qh_send(const char *p, size_t n) {
 }
 int qh_query(const char *sql, size_t len, const char *a, size_t na,
              const char *b, size_t nb, const char *c, size_t nc) {
-  sqlite3_stmt *s = NULL;
-  int rc = sqlite3_prepare_v2(db, sql, (int)len, &s, NULL), result = -1;
+  int reuse = !guest && ((len >= 6 && !memcmp(sql, "SELECT", 6)) ||
+                         (len >= 4 && !memcmp(sql, "WITH", 4)));
+  sqlite3_stmt *s = reuse ? take_plan(sql, len) : NULL;
+  int rc = SQLITE_OK, result = -1;
+  if (!s) {
+    rc = sqlite3_prepare_v2(db, sql, (int)len, &s, NULL);
+    if (reuse && rc == SQLITE_OK && s && sqlite3_stmt_readonly(s)) {
+      sqlite3_finalize(plans[PLAN_COUNT - 1]);
+      memmove(plans + 1, plans, (PLAN_COUNT - 1) * sizeof(*plans));
+      plans[0] = s;
+    }
+  }
   if (rc == SQLITE_OK && s) {
     int count = sqlite3_bind_parameter_count(s);
     if (count > 0)
@@ -194,10 +234,25 @@ int qh_query(const char *sql, size_t len, const char *a, size_t na,
   }
   if (result < 0 && testing)
     fprintf(stderr, "SQLite %d: %s\n", rc, sqlite3_errmsg(db));
-  sqlite3_finalize(s);
+  if (trace_sql && s) {
+    ++statements;
+    fullscan += sqlite3_stmt_status(s, SQLITE_STMTSTATUS_FULLSCAN_STEP, 1);
+    vm_steps += sqlite3_stmt_status(s, SQLITE_STMTSTATUS_VM_STEP, 1);
+  }
+  if (s && s == plans[0]) {
+    sqlite3_reset(s);
+    sqlite3_clear_bindings(s);
+  } else {
+    sqlite3_finalize(s);
+  }
   return result;
 }
 int64_t qh_local_seconds(void) {
+  if (testing) {
+    const wchar_t *fixed = _wgetenv(L"QH_LAB_LOCAL_SECONDS");
+    if (fixed)
+      return _wtoi64(fixed);
+  }
   SYSTEMTIME st;
   FILETIME ft;
   ULARGE_INTEGER x;

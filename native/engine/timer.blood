@@ -23,9 +23,9 @@ pub fn end_timer(id: str,at: str) needs { Host } fails { Bad } {
     put(k,"{\"status\":\"finished\"}")?
 }
 pub fn pause_others(except: str,at: str) needs { Host } fails { Bad } {
-    for k in keys("timer:")? {
-        let x = get(k)?
-        if k!="timer:$except" && field(x,"status")?=="running" { put(k,settle(x,at)?)? }
+    let running = sql("SELECT json_group_array(k ORDER BY k) FROM records WHERE k GLOB 'timer:*' AND body->>'status'='running'")?
+    for k in ids(running)? {
+        if k!="timer:$except" { put(k,settle(get(k)?,at)?)? }
     }
 }
 pub fn timer(a: str,at: str,d: str) needs { Host } fails { Bad } {
@@ -63,8 +63,12 @@ pub fn timer(a: str,at: str,d: str) needs { Host } fails { Bad } {
     }
 }
 pub fn timers(at: str,recovery: bool) needs { Host } fails { Bad } {
+    // Finished timer tombstones accumulate with history. Only running and
+    // break timers can transition on a tick or during recovery.
+    let active = sql("SELECT json_group_array(k ORDER BY k) FROM records WHERE k GLOB 'timer:*' AND body->>'status' IN ('running','break')")?
+    if active=="[]" { return }
     let prefs = get("prefs:general")?
-    for k in keys("timer:")? {
+    for k in ids(active)? {
         let x = get(k)?
         let status = field(x,"status")?
         let until = val(x,"until",0)?

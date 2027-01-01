@@ -93,6 +93,24 @@ void pass(bool enable) {
   through = enable;
   ShowWindow(h, SW_SHOWNOACTIVATE);
 }
+// Windows paints the non-client area outside the WebView. Start dark before
+// showing the window, then follow the main workspace's effective appearance.
+bool darkCaption = true;
+unsigned testedCaptions = 0;
+bool configureCaption(HWND h) {
+  HIGHCONTRASTW hc{sizeof(hc)};
+  const bool system = !SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0)
+                      || (hc.dwFlags & HCF_HIGHCONTRASTON);
+  BOOL dark = !system && darkCaption;
+  COLORREF bg = system ? DWMWA_COLOR_DEFAULT
+                       : dark ? RGB(32, 32, 32) : RGB(250, 250, 250);
+  COLORREF fg = system ? DWMWA_COLOR_DEFAULT
+                       : dark ? RGB(255, 255, 255) : RGB(20, 20, 20);
+  const auto mode = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+  const auto background = DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR, &bg, sizeof(bg));
+  const auto text = DwmSetWindowAttribute(h, DWMWA_TEXT_COLOR, &fg, sizeof(fg));
+  return SUCCEEDED(mode) && SUCCEEDED(background) && SUCCEEDED(text);
+}
 #include "shell.h"
 void recv(int i, const wchar_t *s) {
   int len =
@@ -140,6 +158,9 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     for (auto &v : views)
       if (v.h == h)
         v.size();
+  if (h == views[0].h && (m == WM_THEMECHANGED || m == WM_SETTINGCHANGE ||
+                          m == WM_DWMCOMPOSITIONCHANGED))
+    configureCaption(h);
   if (m == WM_TIMER && wp == 77) {
     if (waiting.empty())
       waiting.emplace_back(-1, R"({"cmd":"pulse"})");
@@ -318,6 +339,8 @@ void start() {
         style, i == 1 ? desk.right - w - 16 : (desk.right + desk.left - w) / 2,
         (desk.bottom + desk.top - height) / 2, w, height, nullptr, nullptr,
         cls.hInstance, nullptr);
+    if (i == 0)
+      configureCaption(v.h);
     if (i == 1)
       configureWidget(v.h);
     if (i < 2) {
