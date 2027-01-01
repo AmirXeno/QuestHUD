@@ -33,7 +33,7 @@ static int updater(const char *version, size_t n) {
   PROCESS_INFORMATION pi = {0};
   if (!CreateProcessW(tool, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir,
                       &si, &pi))
-    return problem("Could not start preview updater");
+    return problem("Could not start the QuestHUD Blood updater");
   CloseHandle(pi.hThread);
   ULONGLONG until = GetTickCount64() + 180000;
   int quit = 0;

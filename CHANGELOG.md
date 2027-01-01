@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.5
+
+- Rename the Windows app, tray and settings to QuestHUD Blood. Existing Blood profiles and startup preferences continue working.
+- Compare Rust and Blood on synthetic records in GitHub Actions for each Windows release.
+
 ## 0.4.4
 
 - Add signed Windows x64 updates for the Blood preview alongside the Rust executable. Each app keeps its own profile.

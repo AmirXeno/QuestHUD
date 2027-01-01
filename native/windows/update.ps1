@@ -1,7 +1,7 @@
 # Launched without elevation by the Windows host. No signing or upload capability.
 param([string]$Result,[string]$Version='',[int]$OwnerPid=0,[switch]$SelfTest)
 $ErrorActionPreference='Stop'
-$current='0.4.4'
+$current='0.4.5'
 $asset='QuestHUD-Blood-win-x64.zip'
 $files=@('QuestHUD-Blood.exe','qh-webview.dll','libsodium.dll','ui/index.html','update.ps1','SODIUM-LICENSE.txt','WEBVIEW-LICENSE.txt','WEBVIEW-NOTICE.txt','README.md')
 $public=[Convert]::FromBase64String('GkVZtxGXxnfnKrzn1BRFc2HWPqk4YWKsmdrTad4izXY=')
@@ -71,7 +71,7 @@ try{
  if($SelfTest){
   $scratch=$Result
  }else{
-  if(!$OwnerPid -or !$Result){throw 'Preview owner is required'}
+  if(!$OwnerPid -or !$Result){throw 'QuestHUD Blood owner is required'}
   $owner=Get-Process -Id $OwnerPid
   if($owner.Path -ne (Join-Path $PSScriptRoot 'QuestHUD-Blood.exe')){throw 'Unexpected update target'}
   $scratch=[IO.Path]::GetDirectoryName($Result)
@@ -115,7 +115,7 @@ try{
   [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName((Join-Path $prior $name)))
  }
  Reply $response
- if(!$owner.WaitForExit(30000)){throw 'Preview still running, update cancelled'}
+ if(!$owner.WaitForExit(30000)){throw 'QuestHUD Blood still running, update cancelled'}
  $done=@()
  try{
   foreach($name in $files){

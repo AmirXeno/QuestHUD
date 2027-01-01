@@ -76,7 +76,8 @@ void loadRect(int i) {
 void startup(View &v, const string &msg) {
   static bool simulated = false;
   const wchar_t *path = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                *key = L"QuestHUD Blood Preview";
+                *key = L"QuestHUD Blood";
+  const wchar_t *legacy = L"QuestHUD Blood Preview";
   bool on = false;
   LONG rc = 0;
   if (testMode) {
@@ -93,14 +94,20 @@ void startup(View &v, const string &msg) {
     if (msg == "!startup:true")
       rc = RegSetKeyValueW(HKEY_CURRENT_USER, path, key, REG_SZ, val.c_str(),
                            DWORD((val.size() + 1) * sizeof(wchar_t)));
-    if (msg == "!startup:false")
+    auto matches = [&](const wchar_t *name) {
+      size = sizeof(saved);
+      return RegGetValueW(HKEY_CURRENT_USER, path, name, RRF_RT_REG_SZ, nullptr,
+                          saved, &size) == ERROR_SUCCESS && saved == val;
+    };
+    // Keep existing opt-ins working. Only retire entries owned by this install.
+    if (msg == "!startup:false" && matches(key))
       rc = RegDeleteKeyValueW(HKEY_CURRENT_USER, path, key);
-    on = RegGetValueW(HKEY_CURRENT_USER, path, key, RRF_RT_REG_SZ, nullptr,
-                      saved, &size) == ERROR_SUCCESS &&
-         saved == val;
+    if (!rc && (msg == "!startup:true" || msg == "!startup:false") && matches(legacy))
+      rc = RegDeleteKeyValueW(HKEY_CURRENT_USER, path, legacy);
+    on = matches(key) || matches(legacy);
   }
   v.send(rc && rc != ERROR_FILE_NOT_FOUND
-             ? LR"(R{"error":"Cannot change preview startup"})"
+             ? LR"(R{"error":"Cannot change QuestHUD Blood startup"})"
              : (on ? L"Rtrue" : L"Rfalse"));
 }
 void ring() {

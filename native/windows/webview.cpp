@@ -333,7 +333,7 @@ void start() {
     int height = std::min<int>(desk.bottom - desk.top, r.bottom - r.top);
     v.h = CreateWindowExW(
         ex, cls.lpszClassName,
-        i == 0   ? L"QuestHUD Next - Blood Preview"
+        i == 0   ? L"QuestHUD Blood"
         : i == 1 ? L"QuestHUD Blood Widget"
                  : L"QuestHUD Blood Reminder",
         style, i == 1 ? desk.right - w - 16 : (desk.right + desk.left - w) / 2,
@@ -355,7 +355,7 @@ void start() {
   tray.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
   tray.uCallbackMessage = WM_APP + 1;
   tray.hIcon = cls.hIcon;
-  wcscpy_s(tray.szTip, L"QuestHUD Blood Preview");
+  wcscpy_s(tray.szTip, L"QuestHUD Blood");
   if (!testMode)
     Shell_NotifyIconW(NIM_ADD, &tray);
   check(CreateCoreWebView2EnvironmentWithOptions(

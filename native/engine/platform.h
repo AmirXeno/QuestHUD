@@ -141,13 +141,13 @@ static int secret(const char *op, const char *value, size_t n) {
     c.CredentialBlob = (BYTE *)value;
     c.CredentialBlobSize = (DWORD)n;
     c.UserName = L"encrypted-sync";
-    return CredWriteW(&c, 0) ? 0 : problem("Cannot save preview credentials");
+    return CredWriteW(&c, 0) ? 0 : problem("Cannot save Blood credentials");
   }
   PCREDENTIALW c = NULL;
   if (!CredReadW(title, CRED_TYPE_GENERIC, 0, &c))
     return GetLastError() == ERROR_NOT_FOUND
                ? 0
-               : problem("Cannot read preview credentials");
+               : problem("Cannot read Blood credentials");
   int ret = copy((char *)c->CredentialBlob, c->CredentialBlobSize);
   CredFree(c);
   return ret;
@@ -162,7 +162,7 @@ typedef struct {
 static DWORD WINAPI perform(void *v) {
   Request *q = v;
   HINTERNET agent =
-                WinHttpOpen(L"QuestHUD-Blood/0.4.4",
+                WinHttpOpen(L"QuestHUD-Blood/0.4.5",
                             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0),
             conn = NULL, h = NULL;
   if (!agent)

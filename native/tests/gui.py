@@ -8,6 +8,8 @@ if '--package' in sys.argv:
   z.extractall(package)
  EXE=package/'QuestHUD-Blood.exe'
  print('Running extracted ZIP')
+ui=(EXE.parent/'ui/index.html').read_text(encoding='utf8')
+assert '<title>QuestHUD Blood</title>' in ui and 'Blood Preview' not in ui and 'QuestHUD Next' not in ui
 # A due review reminder can commit prefs:reviewClock between two of the
 # 84 revision-checked appearance updates. Isolate the appearance fixture.
 engine.EXE=EXE

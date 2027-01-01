@@ -1,5 +1,5 @@
 Package {
-    name: "qh", version: "0.4.4", windows: Windows { icon: "icon.ico", product: "QuestHUD Blood", description: "QuestHUD Native Preview" }, entry: "qh.main"
+    name: "qh", version: "0.4.5", windows: Windows { icon: "icon.ico", product: "QuestHUD Blood", description: "QuestHUD Blood" }, entry: "qh.main"
     ffi: Ffi {
         symbols: ["qh_*"]
         windows: Link { c_sources: ["io.c"], libs: ["winsqlite3","user32","comdlg32","bcrypt","ole32","shell32","crypt32","winhttp","advapi32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }

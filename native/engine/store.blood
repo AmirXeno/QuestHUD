@@ -14,7 +14,7 @@ pub fn check(ok: bool, message: str) needs { Host } fails { Bad } {
 }
 pub fn error_reply() -> str needs { Host } {
     let msg = result(Host.reason()) catch { Bad {} => "Operation failed" }
-    one("SELECT json_object('error',?1,'protocol',1,'version','0.4.4')",msg) catch { Bad {} => "{\"error\":\"Database failure\"}" }
+    one("SELECT json_object('error',?1,'protocol',1,'version','0.4.5')",msg) catch { Bad {} => "{\"error\":\"Database failure\"}" }
 }
 pub fn ids(s: str) -> Vec<str> fails { Bad } {
     std.json.decode<Vec<str>>(s) catch { std.json.Bad { .. } => fail Bad {} }
