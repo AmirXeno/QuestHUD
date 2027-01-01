@@ -121,12 +121,12 @@ int qh_open(void) {
   if (own()) {
     if (!testing) {
       HWND w = FindWindowW(L"QuestHUDBloodPreview",
-                           L"QuestHUD Next - Blood Preview");
+                           L"QuestHUD Blood");
       if (w) {
         ShowWindow(w, SW_RESTORE);
         SetForegroundWindow(w);
       } else
-        MessageBoxW(NULL, L"Preview profile is busy.", L"QuestHUD Blood",
+        MessageBoxW(NULL, L"QuestHUD Blood is already using this profile.", L"QuestHUD Blood",
                     MB_OK);
     }
     return 2;

@@ -8,6 +8,8 @@ if '--package' in sys.argv:
   z.extractall(package)
  EXE=package/'QuestHUD-Blood.exe'
  print('Running extracted ZIP')
+ui=(EXE.parent/'ui/index.html').read_text(encoding='utf8')
+assert '<title>QuestHUD Blood</title>' in ui and 'Blood Preview' not in ui and 'QuestHUD Next' not in ui
 # A due review reminder can commit prefs:reviewClock between two of the
 # 84 revision-checked appearance updates. Isolate the appearance fixture.
 engine.EXE=EXE
@@ -41,5 +43,6 @@ for f in ['ui.error','error.txt']:
  if (home/f).exists():print((home/f).read_text(encoding='utf8'))
 assert r.returncode==0 and (home/'ui.ok').exists(),(home,r.returncode)
 print('PASS',(home/'ui.ok').read_text())
+assert 'tray menu and placement' in (home/'ui.ok').read_text()
 assert '0 received !counts-ok' in (home/'trace').read_text(encoding='utf8', errors='replace')
 print('PASS sidebar, heading and lane counts, search, board switching and live edits')

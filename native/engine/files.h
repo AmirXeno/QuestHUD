@@ -159,7 +159,7 @@ int qh_system(const char *key, size_t kn, const char *a, size_t n,
   }
   if (!strcmp(op, "own")) {
     if (!guest || own())
-      return problem("Profile in use. Quit Blood Preview first.");
+      return problem("Profile in use. Quit QuestHUD Blood first.");
     sqlite3_close(db);
     db = NULL;
     if (sqlite3_open_v2("questhud.sqlite", &db, SQLITE_OPEN_READWRITE, NULL) !=

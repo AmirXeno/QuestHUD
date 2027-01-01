@@ -3,11 +3,11 @@
 bool testMode = false, ready[3] = {}, preview = false;
 int expanded = 0;
 ULONGLONG repeatAt = 0, stopAt = 0;
-std::vector<RECT> screens;
+std::vector<MONITORINFO> screens;
 BOOL CALLBACK collect(HMONITOR m, HDC, LPRECT, LPARAM) {
   MONITORINFO info{sizeof(info)};
   if (GetMonitorInfoW(m, &info))
-    screens.push_back(info.rcWork);
+    screens.push_back(info);
   return TRUE;
 }
 void monitors() {
@@ -15,7 +15,8 @@ void monitors() {
   EnumDisplayMonitors(nullptr, nullptr, collect, 0);
 }
 void show(int i) {
-  ShowWindow(views[i].h, SW_RESTORE);
+  if (testMode) return;
+  ShowWindow(views[i].h, IsIconic(views[i].h) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(views[i].h);
 }
 void resize(int height) {
@@ -24,6 +25,7 @@ void resize(int height) {
   GetWindowRect(w, &r);
   GetClientRect(w, &c);
   int dpi = GetDpiForWindow(w);
+  if (height && (height < 36 || height > 480)) return;
   if (height > 0 && !expanded)
     expanded = MulDiv(c.bottom, 96, dpi);
   if (!height) {
@@ -35,31 +37,46 @@ void resize(int height) {
                  MulDiv(height, dpi, 96) + r.bottom - r.top - c.bottom,
                  SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
 }
+void remember(int i);
 void place(int index, bool reset) {
   monitors();
-  if (index < 0 || index >= int(screens.size()))
+  if (reset) {
+    index = 0;
+    while (index < int(screens.size()) && !(screens[index].dwFlags & MONITORINFOF_PRIMARY))
+      ++index;
+  }
+  if (index < 0 || index >= int(screens.size())) {
+    views[0].send(L"!problem:Display disconnected");
     return;
-  auto a = screens[index];
+  }
+  const RECT a = screens[index].rcWork;
   HWND w = views[1].h;
   RECT r{};
   GetWindowRect(w, &r);
-  int dpi = GetDpiForWindow(w);
-  int width = reset ? MulDiv(365, dpi, 96) : r.right - r.left;
-  int height = reset ? MulDiv(476, dpi, 96) : r.bottom - r.top;
+  const int from = GetDpiForWindow(w);
   if (reset) {
     expanded = 0;
     views[1].send(L"!widget-reset");
-    pass(false);
   }
-  SetWindowPos(w, HWND_TOPMOST, a.right - width - 16, a.top + 24, width, height,
-               SWP_SHOWWINDOW | SWP_NOACTIVATE);
+  pass(false);
+  // Move first. Per-monitor Windows can resize the widget during WM_DPICHANGED.
+  const int x = a.left + 12, y = a.top + 12;
+  SetWindowPos(w, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+  const int dpi = GetDpiForWindow(w);
+  const int width = reset ? MulDiv(300,dpi,96) : MulDiv(r.right-r.left,dpi,from);
+  const int height = reset ? MulDiv(560,dpi,96) : MulDiv(r.bottom-r.top,dpi,from);
+  SetWindowPos(w, HWND_TOPMOST, x, y, std::min<int>(width,a.right-x),
+               std::min<int>(height,a.bottom-y), SWP_NOACTIVATE);
+  remember(1);
+  show(1);
 }
 void remember(int i) {
   auto w = views[i].h;
-  if (IsIconic(w) || IsZoomed(w) || (i && expanded))
+  if (IsIconic(w) || IsZoomed(w))
     return;
   RECT b{};
   GetWindowRect(w, &b);
+  if (i && expanded) b.bottom = b.top + MulDiv(expanded, GetDpiForWindow(w), 96);
   std::ofstream(i ? "widget.bounds" : "main.bounds")
       << b.left << " " << b.top << " " << b.right << " " << b.bottom;
 }
@@ -76,7 +93,8 @@ void loadRect(int i) {
 void startup(View &v, const string &msg) {
   static bool simulated = false;
   const wchar_t *path = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                *key = L"QuestHUD Blood Preview";
+                *key = L"QuestHUD Blood";
+  const wchar_t *legacy = L"QuestHUD Blood Preview";
   bool on = false;
   LONG rc = 0;
   if (testMode) {
@@ -93,14 +111,20 @@ void startup(View &v, const string &msg) {
     if (msg == "!startup:true")
       rc = RegSetKeyValueW(HKEY_CURRENT_USER, path, key, REG_SZ, val.c_str(),
                            DWORD((val.size() + 1) * sizeof(wchar_t)));
-    if (msg == "!startup:false")
+    auto matches = [&](const wchar_t *name) {
+      size = sizeof(saved);
+      return RegGetValueW(HKEY_CURRENT_USER, path, name, RRF_RT_REG_SZ, nullptr,
+                          saved, &size) == ERROR_SUCCESS && saved == val;
+    };
+    // Keep existing opt-ins working. Only retire entries owned by this install.
+    if (msg == "!startup:false" && matches(key))
       rc = RegDeleteKeyValueW(HKEY_CURRENT_USER, path, key);
-    on = RegGetValueW(HKEY_CURRENT_USER, path, key, RRF_RT_REG_SZ, nullptr,
-                      saved, &size) == ERROR_SUCCESS &&
-         saved == val;
+    if (!rc && (msg == "!startup:true" || msg == "!startup:false") && matches(legacy))
+      rc = RegDeleteKeyValueW(HKEY_CURRENT_USER, path, legacy);
+    on = matches(key) || matches(legacy);
   }
   v.send(rc && rc != ERROR_FILE_NOT_FOUND
-             ? LR"(R{"error":"Cannot change preview startup"})"
+             ? LR"(R{"error":"Cannot change QuestHUD Blood startup"})"
              : (on ? L"Rtrue" : L"Rfalse"));
 }
 void ring() {
@@ -115,6 +139,7 @@ void bell(bool snooze) {
     repeatAt = snooze && repeatAt ? GetTickCount64() + 600000 : 0;
   preview = false;
 }
+#include "tray.h"
 void handle(int i, const string &msg) {
   auto h = views[i].h;
   if (i == 0 && (msg == "!caption:dark" || msg == "!caption:light")) {
@@ -149,9 +174,14 @@ void handle(int i, const string &msg) {
         PostQuitMessage(1);
         return;
       }
+      if (!checkTray()) {
+        std::ofstream("ui.error") << "Tray menu, placement or theme mismatch";
+        PostQuitMessage(1);
+        return;
+      }
       std::ofstream("ui.ok")
           << "main, widget, bell, load, unfinished_view, 84 appearances, "
-             "navigation, monitors, simulated startup, widget alpha and frame, dark/light caption";
+             "navigation, monitors, simulated startup, widget alpha and frame, dark/light caption, tray menu and placement";
       PostQuitMessage(0);
     }
   }
@@ -162,7 +192,7 @@ void handle(int i, const string &msg) {
   if (msg == "!main" || msg == "!review" || msg == "!open")
     show(0);
   if (msg == "!widget")
-    pass(false);
+    show(1);
   if (msg == "!through" || msg == "!interactive")
     pass(msg == "!through");
   if (msg == "!review")
@@ -171,11 +201,13 @@ void handle(int i, const string &msg) {
     views[0].send(L"!open-board");
   if (msg == "!open" || msg == "!later" || msg == "!dismiss")
     bell(msg == "!later");
+  if (msg == "!preview" && repeatAt)
+    views[i].send(L"!problem:A reminder is already active");
   if (msg == "!preview" && !repeatAt) {
     preview = true;
     ring();
   }
-  if (i == 1 && !through && msg.size() == 7 && msg.rfind("!size:", 0) == 0 &&
+  if (i == 1 && !through && !expanded && msg.size() == 7 && msg.rfind("!size:", 0) == 0 &&
       msg[6] >= '1' && msg[6] <= '8') {
     ReleaseCapture();
     PostMessageW(h, WM_SYSCOMMAND, SC_SIZE | (msg[6] - '0'), 0);
@@ -194,12 +226,13 @@ void handle(int i, const string &msg) {
     monitors();
     wstring s = L"R[";
     int n = 0;
-    for (auto &r : screens) {
+    for (auto &screen : screens) {
+      const auto &r = screen.rcMonitor;
       if (n)
         s += L",";
-      s += L"\"Display " + std::to_wstring(++n) + L" (" +
+      s += L"\"Display " + std::to_wstring(++n) + L" \u00b7 " +
            std::to_wstring(r.right - r.left) + L" x " +
-           std::to_wstring(r.bottom - r.top) + L")\"";
+           std::to_wstring(r.bottom - r.top) + L"\"";
     }
     views[i].send(s + L"]");
   }

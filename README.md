@@ -1,8 +1,10 @@
 # QuestHUD Next for Windows
 
-**Windows release 0.4.4 includes separate signed updates for Rust and Blood.** Use Settings → Check for updates in your current app. For a first Blood installation extract the entire QuestHUD-Blood-win-x64.zip into its own writable folder. Each app retains its own profile. Switching apps does not transfer or synchronize data. The [development handoff](BLOOD-HANDOFF.md) covers the read-only calendar rewrite, measured UI latency and remaining checks. The stable app remains on Rust/Tauri.
+[Windows benchmarks](BENCHMARKS.md) · [Latest signed release](https://github.com/AmirXeno/QuestHUD/releases/latest)
 
-**Experimental branch · Blood Native selected.** This preview uses the Svelte application, a Blood domain and SQLite owner, a Win32/WebView2 host and Windows C bindings. Rust 0.4.3 at 5022ad5 remains the reference. The Native package builds without Cargo or Tauri. The user accepted the p99 trade-off for personal use. The [original comparison](lab/report/index.html) measured a smaller fixture. See [current evidence](VALIDATION.md), [preview and recovery guide](native/README.md) and [planned Android port](ANDROID.md).
+**Windows releases since 0.4.4 include separate signed updates for Rust and Blood.** Use Settings → Check for updates in your current app. For a first Blood installation extract the entire QuestHUD-Blood-win-x64.zip into its own writable folder. Each app retains its own profile. Switching apps does not transfer or synchronize data. The [development handoff](BLOOD-HANDOFF.md) covers the read-only calendar rewrite, measured UI latency and remaining checks. The stable app remains on Rust/Tauri.
+
+**QuestHUD Blood** uses the Svelte application, a Blood domain and SQLite owner, a Win32/WebView2 host and Windows C bindings. Rust 0.4.3 at 5022ad5 remains the reference. The Native package builds without Cargo or Tauri. The user accepted the p99 trade-off for personal use. The [original comparison](lab/report/index.html) measured a smaller fixture. See [current evidence](VALIDATION.md), [Blood and recovery guide](native/README.md) and [planned Android port](ANDROID.md).
 
 ## Build and evaluate Blood Native
 

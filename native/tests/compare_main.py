@@ -57,6 +57,26 @@ def trial(count, rust, samples, only):
     return output
 
 
+def report(out, samples):
+    version = json.loads((engine.ROOT / 'package.json').read_text())['version']
+    lines = [
+        f'## QuestHUD {version} on Windows x64',
+        '',
+        f'CLI elapsed time in milliseconds including process startup. Each pair uses '
+        f'{samples} samples per app after two warm-ups. Launch order alternates. '
+        'The fixture uses synthetic data. Lower times are better.',
+        '',
+        '| Routines | Query | Rust median | Blood median | Rust p95 | Blood p95 | Rust median / Blood median |',
+        '|---:|---|---:|---:|---:|---:|---:|',
+    ]
+    for count, results in out.items():
+        for label, pair in results.items():
+            r, rp = stats(pair['rust'])
+            b, bp = stats(pair['blood'])
+            lines.append(f'| {count} | {label} | {r:.2f} | {b:.2f} | {rp:.2f} | {bp:.2f} | {r/b:.2f}× |')
+    return '\n'.join(lines) + '\n'
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--main', type=Path, required=True)
@@ -64,6 +84,11 @@ if __name__ == '__main__':
     parser.add_argument('--routines', type=int, nargs='+', default=[20, 100])
     parser.add_argument('--only', nargs='+')
     parser.add_argument('--output', type=Path, default=engine.ROOT/'artifacts/paired-main.json')
+    parser.add_argument('--report', type=Path)
     args = parser.parse_args()
+    if args.samples < 1:
+        parser.error('--samples must be positive')
     out = {n: trial(n, args.main.resolve(strict=True), args.samples, args.only) for n in args.routines}
     args.output.write_text(json.dumps(out, indent=2), encoding='utf8')
+    if args.report:
+        args.report.write_text(report(out, args.samples), encoding='utf8')
