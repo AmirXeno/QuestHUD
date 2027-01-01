@@ -60,6 +60,7 @@ jobs:
       - run: npm ci
       - run: ./native/toolchain.ps1
       - run: ./native/build.ps1
+      - run: python -X utf8 native/tests/windows_contract.py
       - run: python -X utf8 native/tests/engine.py
       - run: ./native/package.ps1
       - name: Check bundle layout and rejection of unsigned updates

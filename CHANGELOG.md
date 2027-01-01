@@ -2,6 +2,9 @@
 
 ## 0.4.5
 
+- Match the Rust tray menu, including reset, one destination per monitor, checked click-through and dark styling. Restore widget size and placement across DPI changes.
+- Display the Blood version in the sidebar.
+
 - Rename the Windows app, tray and settings to QuestHUD Blood. Existing Blood profiles and startup preferences continue working.
 - Compare Rust and Blood on synthetic records in GitHub Actions for each Windows release.
 

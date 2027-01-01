@@ -18,6 +18,7 @@ export async function listen<T>(
 }
 web.addEventListener("message", ({ data: s }: { data: string }) => {
   if (s.startsWith("!")) {
+    if (s === "!widget-reset") compact = false;
     const i = s.indexOf(":");
     emit(
       i < 0 ? s.slice(1) : s.slice(1, i),
@@ -42,12 +43,14 @@ web.addEventListener("message", ({ data: s }: { data: string }) => {
 });
 export const isTauri = () => true;
 export const getCurrentWindow = () => ({ hide: () => post("!hide") });
+let compact = false;
 export async function invoke<T>(cmd: string, args: any = {}): Promise<T> {
   if (cmd === "window_action") {
     post("!" + args.action);
     return undefined as T;
   }
   if (cmd === "widget_height") {
+    compact = !!args.height;
     post("!height:" + (args.height ?? 0));
     return undefined as T;
   }
@@ -87,6 +90,7 @@ if (new URLSearchParams(location.search).has("main")) {
 // edges. Hand just those edge drags back to Windows for native resizing.
 if (new URLSearchParams(location.search).has("widget")) {
   const edge = (e: PointerEvent) => {
+    if (compact) return 0;
     const x = e.clientX < 5 ? 1 : e.clientX >= innerWidth - 5 ? 2 : 0;
     return e.clientY < 5 ? 3 + x : e.clientY >= innerHeight - 5 ? 6 + x : x;
   };

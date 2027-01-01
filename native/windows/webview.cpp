@@ -91,7 +91,7 @@ void pass(bool enable) {
       setWidgetBackground(views[1].controller.Get());
   }
   through = enable;
-  ShowWindow(h, SW_SHOWNOACTIVATE);
+
 }
 // Windows paints the non-client area outside the WebView. Start dark before
 // showing the window, then follow the main workspace's effective appearance.
@@ -137,6 +137,8 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
           (WS_POPUP | WS_THICKFRAME))
     return 0;
   if (h == views[1].h) {
+    if (expanded && m == WM_SYSCOMMAND && (wp & 0xfff0) == SC_SIZE)
+      return 0;
     if (m == WM_NCPAINT || m == WM_ERASEBKGND)
       return 1;
     if (m == WM_NCACTIVATE)
@@ -150,9 +152,17 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
       auto limits = reinterpret_cast<MINMAXINFO *>(lp);
       const int dpi = GetDpiForWindow(h);
       limits->ptMinTrackSize = {MulDiv(288, dpi, 96),
-                                MulDiv(expanded ? 40 : 180, dpi, 96)};
+                                MulDiv(expanded ? 36 : 180, dpi, 96)};
       return 0;
     }
+  }
+  if (m == WM_GETMINMAXINFO && h == views[0].h) {
+    int dpi = GetDpiForWindow(h);
+    RECT minSize{0,0,MulDiv(640,dpi,96),MulDiv(460,dpi,96)};
+    AdjustWindowRectExForDpi(&minSize, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
+    reinterpret_cast<MINMAXINFO *>(lp)->ptMinTrackSize =
+        {minSize.right-minSize.left, minSize.bottom-minSize.top};
+    return 0;
   }
   if (m == WM_SIZE)
     for (auto &v : views)
@@ -191,28 +201,16 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
   if (m == WM_APP + 1) {
     if (lp == WM_LBUTTONUP)
       show(0);
-    if (lp == WM_RBUTTONUP) {
-      HMENU menu = CreatePopupMenu();
-      AppendMenuW(menu, MF_STRING, 1, L"Show main");
-      AppendMenuW(menu, MF_STRING, 2, L"Show / unlock widget");
-      AppendMenuW(menu, MF_STRING | (through ? MF_CHECKED : 0), 3,
-                  L"Widget click-through");
-      AppendMenuW(menu, MF_STRING, 4, L"Pause timers and quit");
-      POINT p;
-      GetCursorPos(&p);
-      SetForegroundWindow(h);
-      auto id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y,
-                               0, h, nullptr);
-      DestroyMenu(menu);
-      if (id == 1)
-        show(0);
-      if (id == 2)
-        pass(false);
-      if (id == 3)
-        pass(!through);
-      if (id == 4)
-        PostQuitMessage(0);
-    }
+    if (lp == WM_RBUTTONUP)
+      openTray(h);
+    return 0;
+  }
+  if (m == WM_MEASUREITEM && !wp && measureTray((MEASUREITEMSTRUCT *)lp))
+    return TRUE;
+  if (m == WM_DRAWITEM && !wp && drawTray((DRAWITEMSTRUCT *)lp))
+    return TRUE;
+  if (taskbarCreated && m == taskbarCreated && h == views[0].h && !testMode) {
+    addTray();
     return 0;
   }
   return DefWindowProcW(h, m, wp, lp);
@@ -321,11 +319,11 @@ void start() {
     RECT r{0, 0,
            MulDiv(i == 0   ? 1230
                   : i == 1 ? 365
-                           : 440,
+                           : 430,
                   dpi, 96),
            MulDiv(i == 0   ? 800
                   : i == 1 ? 476
-                           : 195,
+                           : 210,
                   dpi, 96)};
     if (i != 1)
       AdjustWindowRectExForDpi(&r, style, FALSE, ex, dpi);
@@ -345,7 +343,7 @@ void start() {
       configureWidget(v.h);
     if (i < 2) {
       loadRect(i);
-      if (!testMode)
+      if (!testMode && i == 0)
         ShowWindow(v.h, SW_SHOWNOACTIVATE);
     }
   }
@@ -356,8 +354,8 @@ void start() {
   tray.uCallbackMessage = WM_APP + 1;
   tray.hIcon = cls.hIcon;
   wcscpy_s(tray.szTip, L"QuestHUD Blood");
-  if (!testMode)
-    Shell_NotifyIconW(NIM_ADD, &tray);
+  taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+  if (!testMode) addTray();
   check(CreateCoreWebView2EnvironmentWithOptions(
       nullptr, folder, nullptr,
       Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
@@ -383,6 +381,8 @@ extern "C" __declspec(dllexport) int next_msg(const char **out) {
   while (waiting.empty()) {
     MSG msg{};
     if (GetMessageW(&msg, nullptr, 0, 0) <= 0) {
+      remember(0);
+      remember(1);
       Shell_NotifyIconW(NIM_DELETE, &tray);
       for (auto &v : views) {
         if (v.controller)

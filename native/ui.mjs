@@ -1,7 +1,8 @@
 import { build } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 const [{ output }] = await build({
   configFile: false,
   plugins: [
@@ -25,7 +26,7 @@ const [{ output }] = await build({
           return {
             map: null,
             code: code
-              .replace("Local · {layout}", "Blood · {layout}")
+              .replace("Local · {layout}", `Blood v${version} · {layout}`)
               .replace(
                 "Choose your starting layout",
                 "Blood · Choose your starting layout",

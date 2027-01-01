@@ -1,3 +1,9 @@
+# Windows integration checks for 0.4.5
+
+The two applications share Svelte pages. Rust uses Tauri for Windows integration. Blood uses the native WebView2 host. Run `python -X utf8 native/tests/windows_contract.py` after building Blood to compare the tray labels and order with Rust and check routing of the current frontend commands. Run `python -X utf8 native/tests/gui.py --package` on a desktop after packaging for the disposable widget tests. The tests cover native menu creation, click-through state, menu background and selection colors, movement to attached displays, reset after folding, theme changes and navigation.
+
+The source check detects missing entry points. End-to-end behavior still needs separate testing, especially shell restarts, physical mixed-DPI display changes, live notifications, high contrast and signed updates. The data directories, startup registrations, notification APIs and release assets remain intentionally independent.
+
 # Board and All tasks counts · 1 January 2027
 
 The current unsigned Windows archive is `artifacts/QuestHUD-Blood-win-x64.zip` (669,418 bytes, SHA-256 `4A4C5E75303A26898D558F67A4B00F38EF37A43C2A4BEA70ABA8D03FFA8C6DD0`). Only the UI bundle changed. The native engine, host and SQLite schema are unchanged. Quit the preview from the tray and reopen it to load the updated HTML.
