@@ -1,0 +1,207 @@
+namespace qh
+
+pub fn save(k: str,v: str,at: str,d: str) needs { Host } fails { Bad } {
+    let group = k.split(":")[0].clone()
+    check(k.len()<512 && k.len()>group.len()+1 && one("SELECT json_type(?1)",v)?=="object","Invalid record")?
+    let named: Vec<str> = ["t","board","project","goal","milestone","period","routine","workspace","category"]
+    let extra: Vec<str> = ["review","off","prefs","layout","alert"]
+    if named.contains(group) {
+        check(!field(v,"title")?.trim().is_empty(),"A title is required")?
+        if group=="t" || group=="project" || group=="goal" || group=="period" || group=="routine" {
+            let old = get(k)?
+            check(field(old,"removed")?!="1" && field(v,"removed")?!="1","Use Trash to restore this item")?
+            if group=="t" {
+                check(field(old,"done")?==field(v,"done")?,"Use completion command")?
+                let due = field(v,"due")?
+                if due!="" { date(due)? }
+                let board = field(v,"board")?
+                if board!="" && board!="main" {
+                    check(two("SELECT EXISTS(SELECT 1 FROM json_each(?1,'$.columns') WHERE value=?2)",obj(get("board:$board")?),field(v,"column")?)?=="1","Unknown board column")?
+                }
+            }
+        }
+        if group=="board" { check(one(r"SELECT json_array_length(?1,'$.columns')>=2 AND NOT EXISTS(SELECT 1 FROM json_each(?1,'$.columns') WHERE type!='text' OR trim(value)='')",v)?=="1","Board needs at least two columns")? }
+        if group=="routine" {
+            date(field(v,"start")?)?
+            check(val(v,"every",1)?>0,"Invalid recurrence")?
+        }
+    } else { check(extra.contains(group),"Unsupported record")? }
+    if group=="off" {
+        let start = field(v,"start")?
+        let end = field(v,"end")?
+        date(start)?
+        date(end)?
+        check(start<=end,"Invalid time off range")?
+        remember_off()?
+    }
+    put(k,set(v,"updated",at)?)?
+    if group=="off" { reconcile(d,at)? }
+    if group=="routine" { generate(d,at)? }
+}
+pub fn finish(id: str,d: str,at: str,capture: bool) needs { Host } fails { Bad } {
+    let t = record(id)?
+    if field(t,"done")?.is_empty() {
+        if capture { baseline(d,at,false)? }
+        end_timer(id,at)?
+        t=run(r"SELECT json_set(?1,'$.done',json(?2),'$.doneDay',?3,'$.inbox',json('false'))",t,at,d)?
+        let rid = field(t,"routine")?
+        if !rid.is_empty() {
+            let r = get("routine:$rid")?
+            if field(r,"policy")?=="after" {
+                put("routine:$rid",text_field(r,"next",shift(d,std.num.clamp(val(r,"every",1)?,1,36500))?)?)?
+            }
+        }
+    } else { t=one(r"SELECT json_set(?1,'$.done',NULL,'$.doneDay',NULL)",t)? }
+    put("t:$id",t)?
+}
+pub fn allocate(id: str,day: str,mins: i64) needs { Host } fails { Bad } {
+    date(day)?
+    let t = record(id)?
+    let k = "a:$day:$id"
+    let a = get(k)?
+    check(mins>=0 && mins<=1440,"Invalid duration")?
+    if mins==0 {
+        check(a!="" && field(a,"routine")?!="1","Choose a regular allocation")?
+        put(k,set(a,"removed","true")?)?
+    } else {
+        check(field(t,"done")?=="","Task completed")?
+        a=run(r"SELECT json_set(?1,'$.day',?2,'$.task',?3,'$.removed',json('false'))",obj(a),day,id)?
+        put(k,set(a,"minutes",std.text.show(mins))?)?
+        put("t:$id",set(t,"inbox","false")?)?
+    }
+}
+pub fn schedule(id: str,day: str,mins: i64,at: str,d: str) needs { Host } fails { Bad } {
+    let t = record(id)?
+    check(field(t,"done")?=="" && mins>=0 && mins<=1440,"Check task status and duration")?
+    for k in ids(run(r"SELECT json_group_array(k) FROM records WHERE k GLOB 'a:*' AND body->>'task'=?1 AND body->>'removed' IS NOT 1 AND body->>'day'!=?2 AND (body->>'day'<=?3 OR ?2='')",id,day,d)?)? {
+        put(k,two(r"SELECT json_set(?1,'$.removed',json('true'),'$.rescheduledOn',?2)",get(k)?,d)?)?
+    }
+    if day!="" {
+        date(day)?
+        put("a:$day:$id",set(run("SELECT json_object('day',?1,'task',?2,'minutes',json(?3))",day,id,std.text.show(mins))?,"at",at)?)?
+    }
+    put("t:$id",set(t,"inbox","false")?)?
+}
+pub fn trash(k: str,restore: bool,at: str,d: str) needs { Host } fails { Bad } {
+    let v = get(k)?
+    let groups: Vec<str> = ["t","project","period","goal","routine"]
+    check(groups.contains(k.split(":")[0]) && v!="" && field(v,"purged")?!="1" && (field(v,"removed")?=="1")==restore,"Item changed or unavailable")?
+    if restore {
+        let stamp = val(v,"deletedAt",val(v,"updated",num(at,0))?)?
+        check(num(at,0)-stamp<2592000000,"Trash recovery period ended")?
+        if k.starts_with("routine:") {
+            let day = local_day(std.text.show(stamp))?
+            if day<d {
+                v=run(r"SELECT json_insert(json_set(?1,'$.trashGaps',json(coalesce(?1->>'trashGaps','[]'))),'$.trashGaps[#]',json_array(?2,?3))",v,day,d)?
+            }
+            v=text_field(v,"last",d)?
+        }
+        if k.starts_with("t:") {
+            let board = field(v,"board")?
+            if board!="" && board!="main" {
+                let b = get("board:$board")?
+                check(b!="","Missing board")?
+                if two(r"SELECT count(*) FROM json_each(?1,'$.columns') WHERE value=?2 AND key<json_array_length(?1,'$.columns')-1",b,field(v,"column")?)?=="0" {
+                    v=text_field(v,"column",field(b,"columns[0]")?)?
+                }
+            }
+        }
+        v=set(v,"deletedAt","null")?
+    } else {
+        if k.starts_with("t:") { end_timer(k[2..],at)? }
+        v=set(v,"deletedAt",at)?
+    }
+    put(k,set(set(v,"removed",std.text.show(!restore))?,"updated",at)?)?
+}
+pub fn reorder(id: str,before: str,d: str) needs { Host } fails { Bad } {
+    let t = record(id)?
+    let order = ids(two(r"SELECT json_group_array(k) FROM (SELECT k FROM records WHERE k GLOB 't:*' AND body->>'board' IS ?1->>'board' AND body->>'column' IS ?1->>'column' AND body->>'archived' IS NOT 1 AND body->>'removed' IS NOT 1 AND body->>'suppressed' IS NOT 1 AND body->>'done' IS NULL AND (body->>'habit' IS NOT 1 OR body->>'occurrence'=?2) ORDER BY coalesce(body->>'order',body->>'created',0),k)",t,d)?)?
+    let from = order.len()
+    let to = order.len()
+    for i in 0..order.len() {
+        if order[i]=="t:$id" { from=i }
+        if order[i]=="t:$before" { to=i }
+    }
+    check(from<order.len() && to<order.len(),"Choose two open cards in the same column")?
+    for i in 0..order.len() {
+        let rank = if i==from { to } else if i>from && i<=to { i-1 } else if i<from && i>=to { i+1 } else { i }
+        put(order[i],set(get(order[i])?,"order",std.text.show(rank))?)?
+    }
+}
+pub fn correct(a: str,at: str) needs { Host } fails { Bad } {
+    let k = field(a,"key")?
+    let x = get(k)?
+    let legacy = k.starts_with("completion:") && field(x,"legacy")?=="1"
+    check(legacy || (k.starts_with("s:") && field(x,"status")?=="finished"),"Choose a finished entry")?
+    let op = field(a,"op")?
+    let minutes = val(a,"minutes",0)?
+    if op=="note" { x=text_field(x,"note",field(a,"note")?)? }
+    else if legacy {
+        check((op=="accept" || op=="edit") && minutes>=0 && minutes<=1000000,"Check correction")?
+        let ms = val(x,"originalMs",val(x,"ms",0)?)?
+        x=set(x,"originalMs",std.text.show(ms))?
+        x=set(x,"ms",std.text.show(if op=="accept" {ms} else {minutes*60000}))?
+        x=text_field(x,"timeReview",if op=="accept" {"accepted"} else {"corrected"})?
+    } else if op=="remove" || op=="restore" { x=set(x,"removed",std.text.show(op=="remove"))? }
+    else {
+        date(field(a,"day")?)?
+        check(op=="edit" && minutes>=0 && minutes<=1440,"Check minutes")?
+        x=two(r"SELECT json_set(?1,'$.originalSession',json(coalesce(?1->>'originalSession',?1)),'$.manual',json('true'),'$.kind','manual','$.ranges',json('[]'),'$.segments',json('[]'),'$.elapsed',(?2->>'minutes')*60000,'$.durationMs',(?2->>'minutes')*60000,'$.day',?2->>'day','$.note',?2->>'note')",x,a)?
+    }
+    put(k,set(x,"updated",at)?)?
+}
+pub fn change(a: str, at: str,d: str) needs { Host } fails { Bad } {
+    let kind = field(a,"type")?
+    let id = field(a,"id")?
+    let day = field(a,"day")?
+    let mins = val(a,"minutes",-1)?
+    let k = field(a,"key")?
+    match kind {
+        "put" => save(k,field(a,"value")?,at,d)?
+        "planTrash" => trash(k,field(a,"restore")?=="1",at,d)?
+        "deleteTask" => trash("t:$id",false,at,d)?
+        "restoreTask" => trash("t:$id",true,at,d)?
+        "plan" => schedule(id,day,mins,at,d)?
+        "allocate" => allocate(id,day,mins)?
+        "reorder" => reorder(id,field(a,"before")?,d)?
+        "baseline" => baseline(d,at,true)?
+        "finish" => finish(id,d,at,true)?
+        "timer" | "control" => timer(a,at,d)?
+        "pauseAll" => pause_others("",at)?
+        "correct" => correct(a,at)?
+        "log" => {
+            let _ = record(id)?
+            date(day)?
+            check(mins>=1 && mins<=1440,"Check logged time")?
+            if day==d { baseline(d,at,false)? }
+            let sid = uid()?
+            put("s:$sid",run("SELECT json_object('task',?1,'day',?2,'elapsed',?3*60000,'manual',json('true'),'ranges',json('[]'),'status','finished')",id,day,std.text.show(mins))?)?
+        }
+        "review" => submit(field(a,"value")?,d,at)?
+        "occurrence" => occurrence(id,day,at,true)?
+        "clearOff" => clear_off(field(a,"start")?,field(a,"end")?,d,at)?
+        "transfer" => transfer(a,d)?
+        "taskBatch" => batch(a,d,at)?
+        "resolve" => {
+            let key = "conflict:$id"
+            let c = get(key)?
+            check(c!="" && field(c,"resolved")?!="1","Already resolved")?
+            if field(a,"local")?=="1" {
+                let target = field(c,"key")?
+                check(get(target)?==field(c,"right")?,"Record changed since conflict")?
+                put(target,field(c,"left")?)?
+            }
+            put(key,set(c,"resolved","true")?)?
+        }
+        "tick" | "recover" => {
+            for key in ids(one(r"SELECT json_group_array(k) FROM records WHERE (k GLOB 't:*' OR k GLOB 'goal:*' OR k GLOB 'period:*' OR k GLOB 'project:*' OR k GLOB 'routine:*') AND body->>'removed'=1 AND body->>'purged' IS NOT 1 AND coalesce(body->>'deletedAt',body->>'updated')<=?1-2592000000",at)?)? {
+                let v = one("SELECT json_object('removed',json('true'),'purged',json('true'),'updated',json(?1))",at)?
+                if key.starts_with("t:") { v=text_field(v,"title","Deleted task")? }
+                put(key,v)?
+            }
+            timers(at,kind=="recover")?
+            generate(d,at)?
+        }
+        _ => check(false,"Unsupported operation")?
+    }
+}

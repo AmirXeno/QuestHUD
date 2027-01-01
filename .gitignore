@@ -8,9 +8,15 @@ src-tauri/gen/
 *.log
 .env*
 artifacts/
+.agents/skills/blood/
 quests.json
 backups/
 *.pem
 *.key
 *.pfx
 *.exe
+
+__pycache__/
+*.pyc
+lab/report/soak.js
+lab/report/soak.partial

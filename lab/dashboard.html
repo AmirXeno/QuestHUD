@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuestHUD · آزمایش معماری ویندوز</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192e3c;background:#f6f7f8;font:15px/1.95 Tahoma,"Segoe UI",sans-serif}main{max-width:1180px;margin:auto;padding:22px 4vw 50px}
+header,.pair,.brand,nav,.legend{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid #c9d2d9;padding:5px 0 16px}.brand{font:bold 20px "Segoe UI";gap:9px}.brand svg{width:32px}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.55;margin:26px 0 8px}h2{font-size:19px;margin:0}p{margin:6px 0 15px;max-width:92ch}small,.muted{color:#536675;font-size:13px}
+a{color:#16578c}button,select{font:inherit;border:1px solid #c3ced7;border-radius:6px;background:white;color:#1b394d;padding:4px 12px;cursor:pointer}button[aria-pressed=true]{color:white;background:#193b52;border-color:#193b52}button:focus-visible,select:focus-visible{outline:3px solid #a34a24}
+nav{justify-content:flex-start;gap:5px;margin:20px 0 12px}section{background:white;border:1px solid #d5dee4;border-radius:9px;margin:14px 0;padding:20px 22px;overflow:auto}
+.legend{justify-content:flex-start;font:bold 14px "Segoe UI";align-items:baseline;margin:12px 0;gap:23px}
+i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px}.num,bdi,code,input{font:15px/1.7 "Cascadia Mono",Consolas,monospace;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;min-width:560px;margin-top:12px}th,td{text-align:right;border-bottom:1px solid #e6ecf0;padding:9px 5px}th{font-weight:500;color:#4b6172;font-size:13px}th:first-child{width:31%}td:not(:first-child),th:not(:first-child){text-align:center;direction:ltr}td:not(:first-child){font:15px "Cascadia Mono",Consolas,monospace}
+td .bar{display:block;height:4px;border-radius:2px;margin:7px auto 0;background:var(--tone);width:var(--w)}td.best{font-weight:bold;background:#f3f8fa}th strong{color:var(--tone);font:bold 15px "Segoe UI"}
+aside{padding:10px 14px;border-right:3px solid #cb7523;background:#fff8ee;margin:15px 0;line-height:1.9}
+.graph{direction:ltr;width:100%;min-width:500px;display:block;font:12px Consolas,monospace}
+select{max-width:100%}.controls{display:flex;gap:10px;flex-wrap:wrap}
+#downloads{display:flex;gap:16px;flex-wrap:wrap}details{margin-top:12px}summary{cursor:pointer;font-weight:bold}input{width:64px;border:1px solid #bdcbd5;padding:4px;border-radius:4px;text-align:center}
+@media(max-width:640px){section{padding:13px}body{font-size:14px}.pair{align-items:flex-start}table{min-width:484px}th:first-child{width:28%}main{padding:12px}nav button{font-size:13px;padding:4px 10px}}
+</style>
+<main>
+<header><div class="brand" dir="ltr"><svg viewBox="0 0 40 40"><path fill="#163d54" d="M4 5h32v30H4z"/><path d="M10 19l7 7 13-14" stroke="#90eedb" stroke-width="4" fill="none"/></svg>QuestHUD <small>Windows lab · 0.4.3</small></div>
+<div id="downloads"><a download href="../../artifacts/results/observations.csv">داده‌های CSV</a><a download href="../../artifacts/results.zip">تمام نتایج JSON و CSV</a></div></header>
+<h1>مقایسهٔ سه معماری دسکتاپ</h1>
+<p>هر سه نسخه از یک رابط آزمایشی Svelte با دو پنجره استفاده می‌کنند. مرجع، موتور اصلی Rust در میزبان آزمایشی است. نمونه‌ها فقط قابلیت‌های فازهای صفر تا سه را پوشش می‌دهند.</p>
+<div id="legend" class="legend" dir="ltr"></div>
+<nav id="tabs"><button data-tab="desktop">پنجره‌ها</button><button data-tab="scale">داده و تراکنش</button><button data-tab="health">پایداری</button><button data-tab="arch">ساخت و نگهداری</button></nav>
+<section id="desktop">
+<div class="pair"><h2>زمان پاسخ و منابع کل درخت پردازش‌ها</h2><select id="q" dir="ltr" aria-label="Latency percentile"><option>p50</option><option selected>p95</option><option>p99</option></select></div>
+<p class="muted">برای هر معماری ۳ اجرای پروفایل تازه و ۳ اجرای مجدد. انتخاب صدک فقط روی سه ردیف تعامل اثر دارد. سایر اعداد میانه‌اند. طول هر نوار نسبت به بیشترین مقدار همان ردیف است.</p>
+<div id="ui"></div><p id="actual"></p>
+<p class="muted">آمادگی یعنی هر دو پنجره داده را خوانده و DOM را به‌روز کرده‌اند. زمان پاسخ از ارسال فرمان تا به‌روزرسانی DOM است. تأخیر ویجت شامل برگشت تأیید هم می‌شود. در هر معماری ۹۶ ایجاد، ۹۶ به‌روزرسانی و ۶۰۰ تغییر وضعیت سنجیده شد. اجرای تازه به معنی پروفایل خالی است. کش ویندوز پاک نشده است.</p>
+<div class="pair"><h2>حافظهٔ خصوصی در طول یک اجرا</h2><select id="run" aria-label="انتخاب اجرا"></select></div>
+<div id="ram"></div>
+<p class="muted">Private Bytes میزان حافظهٔ خصوصی تخصیص‌یافته است. USS فقط صفحات فیزیکی اختصاصی پردازش‌ها را می‌شمارد. CPU برحسب درصد یک هسته است و ممکن است از ۱۰۰ بالاتر برود. اوج حافظه نمونه‌برداری شده و پنجرهٔ بیکاری پنج ثانیه است.</p></section>
+<section id="scale" hidden>
+<div class="pair"><h2>عملکرد هسته با دادهٔ ساختگی</h2><div class="controls">
+<select id="years" aria-label="طول سابقه"><option value="1">۱ سال</option><option value="5" selected>۵ سال</option></select>
+<select id="count" aria-label="تعداد تسک"><option>100</option><option>1000</option><option>10000</option><option selected>50000</option></select>
+<select id="quant" aria-label="صدک"><option>p50</option><option selected>p95</option><option>p99</option></select></div></div>
+<p>هر ترکیب شامل ۱۰۰ خواندن تکی، ۱۰۰۰ ویرایش تراکنشی و سه بار خواندن کل داده پس از گرم‌سازی است. هر سال ۳۶۵ مرور و ۳۶۵ جلسه به داده‌ها اضافه می‌کند.</p><div id="db"></div>
+<p>برای خواندن جزئیات یک تسک، مرجع Rust ابتدا کل داده را بارگذاری می‌کند و Blood مستقیماً کلید تسک را می‌خواند. این تفاوت بیشتر به مسیر دسترسی مربوط است و سرعت ذاتی زبان‌ها را نشان نمی‌دهد.</p>
+<h2>میانهٔ زمان دریافت کل داده برحسب تعداد تسک</h2><div id="curve"></div>
+<p class="muted">زمان از ارسال درخواست تا دریافت خط کامل JSON در ابزار سنجش است. رندر رابط و تبدیل نهایی JSON در پایتون حساب نشده‌اند. برای مدل A عبور از پردازش واسط هم محاسبه شده است. توان عملیاتی زمان کل حلقهٔ ارسال و بررسی را در بر می‌گیرد.</p></section>
+<section id="health" hidden>
+<h2>صحت داده و بازیابی</h2><p id="gates"></p><div id="safety"></div>
+<h2>آزمون هشت‌ساعتهٔ موتورهای بک‌اند</h2><div id="soak"></div><a download href="../../artifacts/soak.json">آخرین داده‌های آزمون طولانی</a>
+<p class="muted">هر دقیقه یک ویرایش و خواندن، هر ده دقیقه یک خواندن کامل، بدون پنجرهٔ WebView2. این آزمون به‌تنهایی نشت حافظه در رابط را رد نمی‌کند. برای دیدن آخرین نمونه صفحه را دوباره باز کنید.</p>
+<details><summary>خروجی بررسی‌های سازگاری و خطا</summary><ol id="checks" dir="ltr" style="text-align:left"></ol></details></section>
+<section id="arch" hidden><h2>وابستگی‌ها و هزینهٔ نگهداری</h2><div id="build"></div>
+<p class="muted">حجم توزیع شامل فایل‌های اختصاصی هر مدل است. WebView2 Runtime و کتابخانه‌های سیستم حساب نشده‌اند. زمان ساخت روی کش موجود به دست آمده، آماده‌سازی وابستگی‌ها و ساخت مشترک Svelte در آن نیست. برای رتبه‌بندی بیلد پاک مناسب نیست.</p>
+<p><bdi>Rust</bdi> از ماژول‌های موجود برای داده و منطق استفاده می‌کند. در <bdi>Tauri + Blood</bdi> فرایند دوم و قرارداد پیام باید هم‌نسخه بمانند. در <bdi>Native Blood</bdi> مدیریت مستقیم Win32 و چرخهٔ عمر COM بر عهدهٔ تیم است. اتصال C و C++ باقی می‌ماند.</p>
+<p id="source"></p>
+<h2>وزن‌دهی تصمیم</h2><p>برای هر گزینه به هر معیار از صفر تا ده امتیاز بدهید. امتیاز نهایی فقط بعد از تکمیل همهٔ فیلدهای همان گزینه محاسبه می‌شود و در مرورگر ذخیره نمی‌شود.</p><div id="weights"></div></section>
+<aside>این نتایج برای انتخاب معماری آزمایشی‌اند. چرخه‌های کامل روتین، همگام‌سازی رمزگذاری‌شده، آپدیتر و تغییرات Missed هنوز به Blood منتقل نشده‌اند. تصمیم نهایی با شماست.</aside>
+<footer id="env" class="muted" dir="ltr"></footer>
+</main>
+<script src="soak.js"></script>
+<script>
+const data=/*RESULTS*/;
+const keys=['rust','tauri','native'],labels=['Rust · Tauri','Blood · Tauri','Blood · Native'],tones=['#536d87','#975314','#007467'];
+const $=id=>document.getElementById(id),fmt=(v,d=2)=>Number(v).toLocaleString('en-US',{maximumFractionDigits:d});
+const list=keys.map(k=>data.ui[k]);
+if(data.installed){
+ const t=data.installed;
+ $('actual').textContent='مشاهدهٔ جداگانهٔ نسخهٔ نصب‌شده در ۱۵ ثانیه با وضعیت فعلی کاربر، '+fmt(t.processes)+' پردازش، '+fmt(t.privateMiB)+' MiB حافظهٔ خصوصی، '+fmt(t.uniqueMiB)+' MiB حافظهٔ فیزیکی اختصاصی و '+fmt(t.cpu)+'٪ از یک هسته بود. به دلیل تفاوت بار، مدت و وضعیت پنجره‌ها این اعداد وارد مقایسه نشده‌اند.';
+}
+const head='<tr><th>شاخص</th>'+labels.map((n,i)=>'<th><strong style="--tone:'+tones[i]+'">'+n+'</strong></th>').join('')+'</tr>';
+function table(id,rows){
+ $(id).innerHTML='<table>'+head+rows.map(([name,vs,d=2,high=false])=>{
+ let max=Math.max(...vs),best=high?max:Math.min(...vs);
+ return '<tr><td>'+name+'</td>'+vs.map((v,i)=>'<td class="'+(v===best?'best':'')+'">'+fmt(v,d)+'<span class="bar" style="--tone:'+tones[i]+';--w:'+(max?90*v/max:0)+'%"></span></td>').join('')+'</tr>'}).join('')+'</table>';
+}
+function plot(id,series,unit,custom){
+ const X=xs=>xs.flat().map(a=>a[0]),Y=xs=>xs.flat().map(a=>a[1]);
+ if(!series[0].length)return;
+ const x=Math.max(...X(series),1),y=Math.max(...Y(series),.001)*1.06,xx=n=>60+732*n/x,yy=n=>210-175*n/y;
+ let s='<svg class="graph" viewBox="0 0 830 244" role="img" aria-label="'+unit+'"><text x="8" y="16">'+unit+'</text>';
+ for(let i=0;i<5;i++){const a=i*y/4;s+='<path stroke="#d7e0e5" d="M60 '+yy(a)+'H792"/><text x="51" y="'+(yy(a)+4)+'" text-anchor="end">'+fmt(a,1)+'</text>'}
+ (custom||[0,1,2,3,4].map(i=>fmt(x*i/4,1)+'s')).forEach((a,i,l)=>s+='<text x="'+xx(i*x/(l.length-1))+'" y="233" text-anchor="middle">'+a+'</text>');
+ series.forEach((v,i)=>{s+='<polyline stroke="'+tones[i]+'" stroke-width="2.4" fill="none" points="'+v.map(([a,b])=>xx(a)+','+yy(b)).join(' ')+'"/>';
+ for(const [a,b] of v)s+='<circle cx="'+xx(a)+'" cy="'+yy(b)+'" r="'+(custom?4:2)+'" fill="'+tones[i]+'"><title>'+labels[i]+' · '+fmt(b)+' '+unit+'</title></circle>';});
+ $(id).innerHTML=s+'</svg>';
+}
+$('legend').innerHTML=labels.map((l,i)=>'<span><i style="background:'+tones[i]+'"></i>'+l+'</span>').join('');
+const tabs=[...document.querySelectorAll('nav button')];
+function tab(id){for(const b of tabs){const on=b.dataset.tab===id;$(b.dataset.tab).hidden=!on;b.setAttribute('aria-pressed',String(on))}}
+tabs.forEach(b=>b.onclick=()=>tab(b.dataset.tab));tab('desktop');
+function render(){
+ let p=$('q').value;
+ const metric=(l,k,q='p50',d=2)=>[l,list.map(r=>r[k][q]),d];
+ table('ui',[metric('پروفایل تازه · ms','cold'),metric('اجرای مجدد · ms','warm'),metric('ثبت تسک · ms','create',p,3),metric('تغییر وضعیت · ms','samples',p,3),metric('تأیید ویجت · ms','sync',p,3),metric('USS بیکار · MiB','uniqueMiB'),metric('Private بیکار · MiB','idleMiB'),metric('اوج Private · MiB','peakMiB'),metric('CPU بیکار · %','idleCPU'),metric('CPU شروع و تعامل · %','busyCPU'),metric('شمار پردازش‌ها','processes')]);
+ plot('ram',list.map(r=>r.run[+$('run').value].memory),'MiB');
+ const rows=keys.map(k=>data.scale.filter(v=>v.name===k&&v.years==$('years').value)), group=rows.map(a=>a.find(v=>v.count==$('count').value)), q=$('quant').value;
+ table('db',[['دریافت کل داده · ms',group.map(v=>v.load.p50)],['جزئیات تسک · ms',group.map(v=>v.read[q]),4],['ویرایش · ms',group.map(v=>v.write[q]),4],['ویرایش در ثانیه ↑',group.map(v=>v.throughput),0,true],['راه‌اندازی و خواندن · ms',group.map(v=>v.reopen)],['Private موتور · MiB',group.map(v=>v.privateMiB)]]);
+ plot('curve',rows.map(r=>r.map((v,i)=>[i,v.load.p50])),'ms',['100','1k','10k','50k']);
+}
+$('run').innerHTML=list[0].run.map((v,i)=>'<option value="'+i+'">دور '+v.round+' · '+(v.warm?'مجدد':'تازه')+'</option>').join('');
+['q','run','count','years','quant'].forEach(k=>$(k).onchange=render);render();
+$('gates').textContent='۱۵ بررسی خودکار پاس شد. هر ۱۸ اجرا به دادهٔ یکسان بین پنجره‌ها رسید. توقف اجباری با درخواست‌های در صف، رد نسخهٔ جدیدتر دیتابیس و خطای عمدی در ثبت رویداد هم آزمایش شدند.';
+table('safety',[['اجرای موفق از ۶',list.map(r=>r.run.length),0,true],['خروج با خطا',list.map(r=>r.run.filter(t=>t.exit!==0).length)],['پردازش باقی‌مانده',list.map(r=>r.orphanCount)]]);
+$('checks').innerHTML=data.checks.map(x=>'<li>'+x+'</li>').join('');
+const so=window.soak;
+if(so?.samples.length){
+ const status={running:'در حال اجرا',complete:'کامل',failed:'خطا',stopped:'متوقف'}[so.status];
+ $('soak').innerHTML='<p>'+status+' · آخرین نمونه پس از '+Math.floor(so.seconds/60)+' دقیقه · '+so.samples.length+' نمونه · شروع <bdi>'+so.start.slice(0,19)+'</bdi></p><div id="sgraph"></div>';
+ plot('sgraph',keys.map(k=>so.samples.map(t=>[t.s,t[k].privateMiB])),'MiB');
+ const gap=Math.max(0,...so.samples.slice(1).map((a,i)=>a.s-so.samples[i].s));
+ const summary=document.createElement('p');
+ summary.textContent='بیشترین فاصلهٔ ثبت نمونه‌ها '+fmt(gap)+' ثانیه است.'+(gap>90?' در ثبت نمونه‌ها وقفه افتاده است.':'');
+ $('soak').appendChild(summary);
+ if(so.status==='running'&&Date.now()-Date.parse(so.start)-so.seconds*1000>180000){
+   summary.textContent+=' بیش از سه دقیقه از آخرین نمونه گذشته است. صفحه را تازه و وضعیت پردازش را بررسی کنید.';
+ }
+}else $('soak').textContent='فایل نمونه‌های محلی در دسترس نیست.';
+table('build',[['فایل اجرایی · MiB',list.map(r=>r.exe/1048576),3],['حجم توزیع · MiB',list.map(r=>r.bytes/1048576),3],['ساخت با کش · ثانیه',list.map(r=>r.seconds)]]);
+const l=data.loc;
+$('source').textContent='خطوط غیرخالی کد آزمایش شامل '+(l['lab/blood/core.blood']+l['lab/blood/main.blood'])+' خط Blood، '+l['lab/blood/io.c']+' خط C، '+l['lab/native/webview.cpp']+' خط C++، '+l['src-tauri/lab.rs']+' خط میزبان مشترک Rust و '+l['lab/ui/Lab.svelte']+' خط رابط Svelte است. این شمارش شامل وابستگی‌ها و سورس قدیمی نمی‌شود.';
+const weights=[30,25,20,15,10];
+$('weights').innerHTML='<table>'+head+['پایداری','مصرف منابع','سرعت','نگهداری','استقلال از Rust'].map((m,i)=>'<tr><td>'+m+' · '+weights[i]+'٪</td>'+keys.map((k,j)=>'<td><input aria-label="'+m+' '+labels[j]+'" class="'+k+'" type="number" step=".1" min="0" max="10"></td>').join('')+'</tr>').join('')+'<tr><td>امتیاز از ۱۰۰</td>'+keys.map(k=>'<td id="total'+k+'">—</td>').join('')+'</tr></table>';
+$('weights').oninput=()=>keys.forEach(k=>{const cells=[...document.querySelectorAll('input.'+k)];$('total'+k).textContent=cells.every(i=>i.value!==''&&i.validity.valid)?fmt(cells.reduce((s,n,i)=>s+Number(n.value)*weights[i]/10,0)):'—'});
+$('env').textContent=data.platform+' · '+data.cpus+' logical CPUs · '+data.ramGiB+' GiB · WebView2 159.0.4402.78 · Blood 0.0.26 · '+data.commit+' · '+data.date.slice(0,10);
+</script></html>

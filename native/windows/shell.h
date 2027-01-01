@@ -1,0 +1,206 @@
+// Window layout is per profile, in physical coordinates with logical folded
+// height.
+bool testMode = false, ready[3] = {}, preview = false;
+int expanded = 0;
+ULONGLONG repeatAt = 0, stopAt = 0;
+std::vector<RECT> screens;
+BOOL CALLBACK collect(HMONITOR m, HDC, LPRECT, LPARAM) {
+  MONITORINFO info{sizeof(info)};
+  if (GetMonitorInfoW(m, &info))
+    screens.push_back(info.rcWork);
+  return TRUE;
+}
+void monitors() {
+  screens.clear();
+  EnumDisplayMonitors(nullptr, nullptr, collect, 0);
+}
+void show(int i) {
+  ShowWindow(views[i].h, SW_RESTORE);
+  SetForegroundWindow(views[i].h);
+}
+void resize(int height) {
+  HWND w = views[1].h;
+  RECT r{}, c{};
+  GetWindowRect(w, &r);
+  GetClientRect(w, &c);
+  int dpi = GetDpiForWindow(w);
+  if (height > 0 && !expanded)
+    expanded = MulDiv(c.bottom, 96, dpi);
+  if (!height) {
+    height = expanded;
+    expanded = 0;
+  }
+  if (height > 0 && height <= 4096)
+    SetWindowPos(w, 0, 0, 0, r.right - r.left,
+                 MulDiv(height, dpi, 96) + r.bottom - r.top - c.bottom,
+                 SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
+}
+void place(int index, bool reset) {
+  monitors();
+  if (index < 0 || index >= int(screens.size()))
+    return;
+  auto a = screens[index];
+  HWND w = views[1].h;
+  RECT r{};
+  GetWindowRect(w, &r);
+  int dpi = GetDpiForWindow(w);
+  int width = reset ? MulDiv(365, dpi, 96) : r.right - r.left;
+  int height = reset ? MulDiv(476, dpi, 96) : r.bottom - r.top;
+  if (reset) {
+    expanded = 0;
+    views[1].send(L"!widget-reset");
+    pass(false);
+  }
+  SetWindowPos(w, HWND_TOPMOST, a.right - width - 16, a.top + 24, width, height,
+               SWP_SHOWWINDOW | SWP_NOACTIVATE);
+}
+void remember(int i) {
+  auto w = views[i].h;
+  if (IsIconic(w) || IsZoomed(w) || (i && expanded))
+    return;
+  RECT b{};
+  GetWindowRect(w, &b);
+  std::ofstream(i ? "widget.bounds" : "main.bounds")
+      << b.left << " " << b.top << " " << b.right << " " << b.bottom;
+}
+void loadRect(int i) {
+  RECT b{};
+  if (std::ifstream(i ? "widget.bounds" : "main.bounds") >> b.left >> b.top >>
+      b.right >> b.bottom) {
+    if (b.right > b.left + 190 && b.bottom > b.top + 100 &&
+        MonitorFromRect(&b, MONITOR_DEFAULTTONULL))
+      SetWindowPos(views[i].h, 0, b.left, b.top, b.right - b.left,
+                   b.bottom - b.top, SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+}
+void startup(View &v, const string &msg) {
+  static bool simulated = false;
+  const wchar_t *path = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                *key = L"QuestHUD Blood Preview";
+  bool on = false;
+  LONG rc = 0;
+  if (testMode) {
+    if (msg == "!startup:true")
+      simulated = true;
+    if (msg == "!startup:false")
+      simulated = false;
+    on = simulated;
+  } else {
+    wchar_t exe[4096], saved[4100];
+    DWORD size = sizeof(saved);
+    GetModuleFileNameW(nullptr, exe, 4096);
+    wstring val = wstring(L"\"") + exe + L"\"";
+    if (msg == "!startup:true")
+      rc = RegSetKeyValueW(HKEY_CURRENT_USER, path, key, REG_SZ, val.c_str(),
+                           DWORD((val.size() + 1) * sizeof(wchar_t)));
+    if (msg == "!startup:false")
+      rc = RegDeleteKeyValueW(HKEY_CURRENT_USER, path, key);
+    on = RegGetValueW(HKEY_CURRENT_USER, path, key, RRF_RT_REG_SZ, nullptr,
+                      saved, &size) == ERROR_SUCCESS &&
+         saved == val;
+  }
+  v.send(rc && rc != ERROR_FILE_NOT_FOUND
+             ? LR"(R{"error":"Cannot change preview startup"})"
+             : (on ? L"Rtrue" : L"Rfalse"));
+}
+void ring() {
+  if (!testMode) {
+    show(2);
+    MessageBeep(MB_ICONINFORMATION);
+  }
+}
+void bell(bool snooze) {
+  ShowWindow(views[2].h, SW_HIDE);
+  if (!preview)
+    repeatAt = snooze && repeatAt ? GetTickCount64() + 600000 : 0;
+  preview = false;
+}
+void handle(int i, const string &msg) {
+  auto h = views[i].h;
+  if (i == 0 && (msg == "!caption:dark" || msg == "!caption:light")) {
+    darkCaption = msg == "!caption:dark";
+    // Caption and text colors are documented as set-only DWM attributes.
+    if (configureCaption(h) && testMode)
+      testedCaptions |= darkCaption ? 1 : 2;
+    return;
+  }
+  if (testMode && msg.rfind("!fail:", 0) == 0) {
+    std::ofstream("ui.error") << msg.substr(6);
+    PostQuitMessage(1);
+  }
+  if (testMode && msg == "!ready") {
+    ready[i] = true;
+    if (ready[0] && ready[1] && ready[2]) {
+      if (testedCaptions != 3) {
+        std::ofstream("ui.error") << "Title bar did not follow both appearance modes";
+        PostQuitMessage(1);
+        return;
+      }
+      RECT frame{}, area{};
+      GetWindowRect(views[1].h, &frame);
+      GetClientRect(views[1].h, &area);
+      ComPtr<ICoreWebView2Controller2> colors;
+      COREWEBVIEW2_COLOR bg{};
+      if (!transparentWidget || FAILED(views[1].controller.As(&colors)) ||
+          FAILED(colors->get_DefaultBackgroundColor(&bg)) || bg.A != 0 ||
+          frame.right - frame.left != area.right ||
+          frame.bottom - frame.top != area.bottom) {
+        std::ofstream("ui.error") << "Widget alpha or frame mismatch";
+        PostQuitMessage(1);
+        return;
+      }
+      std::ofstream("ui.ok")
+          << "main, widget, bell, load, unfinished_view, 84 appearances, "
+             "navigation, monitors, simulated startup, widget alpha and frame, dark/light caption";
+      PostQuitMessage(0);
+    }
+  }
+  if (msg == "!quit")
+    PostQuitMessage(0);
+  if (msg == "!hide")
+    ShowWindow(h, SW_HIDE);
+  if (msg == "!main" || msg == "!review" || msg == "!open")
+    show(0);
+  if (msg == "!widget")
+    pass(false);
+  if (msg == "!through" || msg == "!interactive")
+    pass(msg == "!through");
+  if (msg == "!review")
+    views[0].send(L"!open-review");
+  if (msg == "!open")
+    views[0].send(L"!open-board");
+  if (msg == "!open" || msg == "!later" || msg == "!dismiss")
+    bell(msg == "!later");
+  if (msg == "!preview" && !repeatAt) {
+    preview = true;
+    ring();
+  }
+  if (i == 1 && !through && msg.size() == 7 && msg.rfind("!size:", 0) == 0 &&
+      msg[6] >= '1' && msg[6] <= '8') {
+    ReleaseCapture();
+    PostMessageW(h, WM_SYSCOMMAND, SC_SIZE | (msg[6] - '0'), 0);
+  }
+  if (msg == "!drag") {
+    ReleaseCapture();
+    PostMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+  }
+  if (msg.rfind("!height:", 0) == 0 && i == 1)
+    resize(atoi(msg.c_str() + 8));
+  if (msg.rfind("!startup:", 0) == 0)
+    startup(views[i], msg);
+  if (msg.rfind("!place:", 0) == 0)
+    place(atoi(msg.c_str() + 7), msg == "!place:reset");
+  if (msg == "!monitors") {
+    monitors();
+    wstring s = L"R[";
+    int n = 0;
+    for (auto &r : screens) {
+      if (n)
+        s += L",";
+      s += L"\"Display " + std::to_wstring(++n) + L" (" +
+           std::to_wstring(r.right - r.left) + L" x " +
+           std::to_wstring(r.bottom - r.top) + L")\"";
+    }
+    views[i].send(s + L"]");
+  }
+}

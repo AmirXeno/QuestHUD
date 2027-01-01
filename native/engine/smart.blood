@@ -1,0 +1,103 @@
+namespace qh
+
+pub fn setting(q: str,k: str,default_value: i64,lowest: i64,highest: i64) -> i64 needs { Host } fails { Bad } {
+    let s = field(q,k)?
+    let v = if s=="" { default_value } else { num(s,-1) }
+    check(v>=lowest && v<=highest,"Invalid $k")?
+    v
+}
+pub fn propose(q: str,items: str,days: str,out: str,today: str) -> str needs { Host } fails { Bad } {
+    let strategy = field(q,"strategy")?
+    let legacy = strategy==""
+    check(legacy || strategy=="asap" || strategy=="deadline" || strategy=="balanced","Unknown strategy")?
+    let selected = parts(q,"ids")?
+    check(selected.len()<=500,"Choose up to 500 tasks")?
+    let utilization = setting(q,"utilization",if legacy {100} else {80},1,100)?
+    let reduction = setting(q,"reduction",25,0,100)?
+    let max_major = setting(q,"maxMajor",3,1,50)?
+    let minimum = setting(q,"minimum",30,1,1440)?
+    let warn = setting(q,"warn",3,1,100)?
+    let split = !legacy && field(q,"split")?!="0"
+    let _ = run(r"WITH days AS (SELECT value x,value->>'day' d,value->>'dow' w FROM json_each(?1)), targets AS (SELECT *,CASE WHEN x->>'off'=1 OR w IN (SELECT value FROM json_each(?2,'$.rest')) THEN 0 ELSE min(1440,max(0,coalesce(x->>'capacity',(SELECT value FROM json_each(?2,'$.limits') WHERE key=d),0)))*(?3->>0)*iif(w IN (SELECT value FROM json_each(?2,'$.reduced')),100-(?3->>1),100)/10000 END t FROM days) INSERT INTO loads SELECT d,x,t,x->>'booked',min(x->>'remainingToday',max(0,t-(x->>'booked'))),x->>'major' FROM targets",days,q,"[$utilization,$reduction]")?
+    let calendar_rows = sql(r"SELECT json_group_array(json_set(body,'$.budget',free,'$.target',target) ORDER BY d) FROM loads")?
+    let queue = ids(run(r"SELECT json_group_array((value||'') ORDER BY CASE WHEN ?3='deadline' THEN coalesce(nullif(value->>'due',''),'9999-12-31') ELSE '' END,key) FROM json_each(?1) WHERE value->>'id' IN (SELECT value FROM json_each(?2,'$.ids'))",items,q,strategy)?)?
+    check(queue.len()==selected.len(),"Task no longer in queue. Refresh preview.")?
+    let moves: Vec<str> = []
+    let excluded: Vec<str> = []
+    for task in queue {
+        let id = field(task,"id")?
+        let due = field(task,"due")?
+        let total = val(task,"minutes",0)?
+        let major = total>=60
+        let minimum_day = if field(task,"afterToday")?=="1" { ">" } else { ">=" }
+        let reason = field(task,"reason")?
+        let chosen: Vec<str> = []
+        let cap: i64 = 0
+        if reason=="" {
+            for on_time in [true,false] {
+                if !on_time && due=="" { break }
+                let limit = if on_time && due!="" { "AND d<=?2" } else { "" }
+                let majors = if major && !legacy { max_major } else { 1000000 }
+                let order = if strategy=="balanced" { "(used+min(free,?3+0))*10000/max(target,1)" } else {"0+0"}
+                let eligible = "FROM loads WHERE free>0 AND d $minimum_day ?1 $limit AND major<$majors"
+                let rank = "ORDER BY (?2!='' AND d>?2),$order,d"
+                let amount = std.text.show(total)
+                let whole = run("SELECT d $eligible AND free>=?3+0 $rank LIMIT 1",today,due,amount)?
+                if whole!="" {
+                    chosen.push(whole)
+                    cap=total
+                    break
+                }
+                if !split || total<2*minimum { continue }
+                let candidates = ids(run("SELECT json_group_array(d) FROM (SELECT d $eligible AND free>=$minimum $rank)",today,due,amount)?)?
+                for pass in 0..2 {
+                    if pass==1 { candidates=ids(one("SELECT json_group_array(d ORDER BY free DESC,d) FROM loads WHERE d IN (SELECT value FROM json_each(?1))",std.json.encode(candidates))?)? }
+                    for d in candidates {
+                        let free = num(one("SELECT free FROM loads WHERE d=?1",d)?,0)
+                        chosen.push(d.clone())
+                        cap+=free
+                        if cap>=total || chosen.len().to_i64()>=total/minimum { break }
+                    }
+                    if cap>=total { break }
+                    chosen.clear()
+                    cap=0
+                }
+                if cap>=total { break }
+            }
+            if chosen.is_empty() { reason=if split {"Insufficient capacity after buffers, days off and minimum split size"} else {"No single day fits. Extend the horizon"} }
+            if moves.len()+chosen.len()>500 { reason="500-move batch limit" }
+        }
+        if reason!="" {
+            excluded.push(two("SELECT json_object('id',?1,'reason',?2)",id,reason)?)
+            continue
+        }
+        let left = total
+        let count = chosen.len().to_i64()
+        let chunks: Vec<str> = []
+        for day in chosen {
+            count-=1
+            let free = num(one("SELECT free FROM loads WHERE d=?1",day)?,0)
+            cap-=free
+            let ideal = if strategy=="balanced" { (left+count)/(count+1) } else { left }
+            let n = if chosen.len()==1 {total} else { std.num.min(std.num.min(free,left-count*minimum),std.num.max(minimum,std.num.max(ideal,left-cap))) }
+            check(n>0,"Split mismatch")?
+            left-=n
+            let _ = run("UPDATE loads SET used=used+?1,free=free-?1,major=major+?2 WHERE d=?3",std.text.show(n),if major {"1"} else {"0"},day)?
+            let note = one("SELECT used||' of '||target||' min booked' FROM loads WHERE d=?1",day)?
+            let why = if due!="" && day>due { "$note · Past deadline" } else { note }
+            let m = run("SELECT json_object('id',?1,'day',?2,'minutes',$n,'why',?3,'sources',json('[]'))",id,day,why)?
+            chunks.push(set(set(m,"major",std.text.show(major))?,"warning",std.text.show(val(task,"postponements",0)?>=warn))?)
+        }
+        check(left==0,"Split mismatch")?
+        let sorted = ids(one("SELECT json_group_array((value||'') ORDER BY value->>'day') FROM json_each(?1)",std.json.encode(chunks))?)?
+        for i in 0..sorted.len() {
+            let m = set(set(sorted[i],"part",std.text.show(i+1))?,"parts",std.text.show(sorted.len()))?
+            if i==0 { m=set(m,"sources",one(r"SELECT json_group_array(value->>'key') FROM json_each(?1,'$.slots')",task)?)? }
+            moves.push(m)
+        }
+    }
+    let mv = std.text.join(moves,",")
+    let ex = std.text.join(excluded,",")
+    let proposal = two("SELECT json_object('moves',json(?1),'excluded',json(?2))","[$mv]","[$ex]")?
+    set(set(out,"days",calendar_rows)?,"proposal",proposal)?
+}

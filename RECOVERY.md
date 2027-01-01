@@ -1,5 +1,10 @@
 # Migration, cutover and recovery
 
+## Blood preview
+
+See [the preview guide](native/README.md). Keep the source backup and verify its hash before a trial. Quit from the preview tray. Preserve the entire preview profile, including WAL files, before making a replacement. Restore only through the clean preview profile. If a package change fails, inspect the response.json.error file under the preview's update-* folder and relaunch the retained previous-* package. Check revision, recent titles, review outcomes and timers. The stable paths below are separate.
+
+
 ## Isolated trial
 
 - Keep the existing QuestHUD directory, startup shortcut and v4 JSON intact. Finish or pause active work before taking the final copy. Preserve the file and backups on a second protected volume. Record Get-FileHash for both source and copy. Do not copy an actively changing database as a backup.

@@ -1,0 +1,30 @@
+namespace qh
+
+test "commit once, reject stale writes" {
+    provide { Host } {
+        assert Host.memory() == 0
+        defer Host.close()
+        init()?
+        recover()?
+        let q = "{\"cmd\":\"dispatch\",\"rev\":0,\"op\":\"try\",\"action\":{\"type\":\"put\",\"key\":\"t:fa\",\"value\":{\"title\":\"آزمایش\"}}}"
+        let first = handle(q)?
+        assert handle(q)? == first
+        assert revision()? == "1"
+        assert (try handle(q.replace("try", "next"))).is_err()
+        assert revision()? == "1"
+        assert get("t:fa")?.contains("آزمایش")
+    }
+}
+test "event failure rolls back the task" {
+    provide { Host } {
+        assert Host.memory() == 0
+        defer Host.close()
+        init()?
+        recover()?
+        let _ = sql("CREATE TRIGGER reject_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'test'); END")?
+        let q = "{\"cmd\":\"dispatch\",\"rev\":0,\"op\":\"x\",\"action\":{\"type\":\"put\",\"key\":\"t:1\",\"value\":{\"title\":\"test\"}}}"
+        assert (try handle(q)).is_err()
+        assert get("t:1")?.is_empty()
+        assert revision()? == "0"
+    }
+}

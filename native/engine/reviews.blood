@@ -1,0 +1,34 @@
+namespace qh
+
+pub fn submit(v: str,d: str,at: str) needs { Host } fails { Bad } {
+    let day = field(v,"day")?
+    date(day)?
+    check(day<=d,"Cannot close a future review")?
+    let status = field(v,"status")?
+    if status=="submitted" {
+        let tasks = ids(one(r"SELECT json_group_array(substr(k,3)) FROM records WHERE k GLOB 't:*' AND body->>'done' IS NULL AND body->>'suppressed' IS NOT 1 AND body->>'removed' IS NOT 1 AND body->>'archived' IS NOT 1 AND (body->>'occurrence'=?1 OR substr(k,3) IN (SELECT body->>'task' FROM records WHERE k GLOB 'a:'||?1||':*' AND (body->>'removed' IS NOT 1 OR body->>'rescheduledOn'>?1 OR body->>'reviewedMove'=1)))",day)?)?
+        for id in tasks {
+            let outcome = two(r"SELECT value FROM json_each(?1,'$.outcomes') WHERE key=?2",v,id)?
+            if outcome=="done" { finish(id,day,at,day==d)? }
+            else { check(outcome=="partial" || outcome=="notDone" || outcome=="skipped","Choose an outcome for every open task")? }
+        }
+    } else { check(status=="skipped","Invalid review status")? }
+    put("review:$day",set(v,"submittedAt",at)?)?
+}
+pub fn pending() -> str needs { Host } fails { Bad } {
+    let prefs = get("prefs:general")?
+    let d = tracking()?
+    let start = field(prefs,"trackingStart")?
+    if start=="" {
+        let first = sql("SELECT at FROM events ORDER BY rev LIMIT 1")?
+        start=if first=="" {d.clone()} else {local_day(first)?}
+    }
+    let time = field(prefs,"reviewTime")?
+    if time.len()!=5 { time="23:00" }
+    let wall = one("SELECT strftime('%Y-%m-%d %H:%M',?1,'unixepoch')",std.text.show(Host.local_seconds()))?
+    let due = if num(time[0..2],23)<val(prefs,"boundary",4)? {shift(d,1)?} else {d.clone()}
+    let end = if wall<"$due $time" {shift(d,-1)?} else {d}
+    if start>end { return "[]" }
+    check(two("SELECT julianday(?2)-julianday(?1)<36525",start,end)?=="1","Check tracking start")?
+    two(r"WITH RECURSIVE days(d) AS (SELECT ?2 UNION ALL SELECT date(d,'-1 day') FROM days WHERE d>?1) SELECT json_group_array(d) FROM days WHERE NOT EXISTS(SELECT 1 FROM records WHERE k='review:'||d AND body->>'status' IN ('submitted','skipped')) AND NOT EXISTS(SELECT 1 FROM records WHERE k GLOB 'off:*' AND body->>'removed' IS NOT 1 AND d BETWEEN body->>'start' AND body->>'end')",start,end)?
+}

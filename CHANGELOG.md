@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+
+- Add signed Windows x64 updates for the Blood preview alongside the Rust executable. Each app keeps its own profile.
+- Show task counts on the Board, its columns and All tasks. Match the Windows title bar to the Blood theme.
+- Reduce repeated forecasting, idle database work and task list rendering overhead.
+
 ## 0.4.3
 
 - Reorder tasks separately for each date in Today, the widget and Calendar. Persian start and end routines default to the first and last positions.

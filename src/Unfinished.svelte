@@ -21,7 +21,7 @@
   const names: Record<string, string> = {
     overdue: "Overdue",
     partial: "Partial",
-    notDone: "Not done",
+    notDone: "Missed",
     skipped: "Skipped",
     unreviewed: "Unreviewed",
     planned: "Rescheduled",

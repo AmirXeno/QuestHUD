@@ -26,6 +26,15 @@ export function version(read) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const current = version(file => readFileSync(file,'utf8'))
+  for (const [file, pattern] of [
+    ['native/windows/update.ps1', /^\$current='([^']+)'/gm],
+    ['native/engine/package.blood', /version: "([^"]+)"/g],
+    ['native/engine/platform.h', /QuestHUD-Blood\/([0-9.]+)/g],
+    ...['queries', 'store'].map(name => ['native/engine/'+name+'.blood', /'version','([^']+)'/g])
+  ]) {
+    const matches = [...readFileSync(file,'utf8').matchAll(pattern)]
+    if (!matches.length || matches.some(m => m[1] !== current)) throw Error('Version mismatch in '+file)
+  }
   const previous = JSON.parse(execFileSync('git',['show',(process.env.PREVIOUS_MAIN || 'HEAD^1')+':package.json'])).version
   const delta = compare(current, previous)
   if (delta < 0) throw Error('Version decreased')

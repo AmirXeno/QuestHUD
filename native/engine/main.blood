@@ -1,0 +1,70 @@
+namespace qh
+
+extern service Host {
+    fn note(s: [u8]) = "qh_note"
+    fn reason() -> i32 = "qh_reason"
+    fn desktop(s: [u8]) = "qh_desktop"
+    fn system(op: [u8], arg: [u8], extra: [u8]) -> i32 = "qh_system"
+    fn memory() -> i32 = "qh_memory"
+    fn cli() -> i32 = "qh_cli"
+    fn open() -> i32 = "qh_open"
+    fn close() = "qh_close"
+    fn local_seconds() -> i64 = "qh_local_seconds"
+    fn clock() -> i64 = "qh_clock"
+    fn read() -> i32 = "qh_read"
+    fn copy(mut out: [u8]) = "qh_copy"
+    fn send(msg: [u8]) = "qh_send"
+    fn query(sql: [u8], a: [u8], b: [u8], c: [u8]) -> i32 = "qh_query"
+}
+
+@derive(Copy) pub struct Bad {}
+pub fn result(n: i32) -> str needs { Host } fails { Bad } {
+    if n < 0 { fail Bad {} }
+    let bytes = std.bytes.Bytes.zeroed(n.to_u64())
+    Host.copy(mut bytes.slice_mut(0, n.to_u64()))
+    bytes.to_str() catch { std.Malformed { .. } => fail Bad {} }
+}
+pub fn run(sql: str, a: str, b: str, c: str) -> str needs { Host } fails { Bad } {
+    result(Host.query(sql, a, b, c))?
+}
+pub fn sql(s: str) -> str needs { Host } fails { Bad } {
+    run(s, "", "", "")?
+}
+pub fn init() needs { Host } fails { Bad } {
+    let v = sql("PRAGMA user_version")?
+    if v != "0" && v != "1" { fail Bad {} }
+    for s in [
+        "PRAGMA journal_mode=WAL", "PRAGMA synchronous=FULL", "PRAGMA foreign_keys=ON", "BEGIN IMMEDIATE",
+        "CREATE TABLE IF NOT EXISTS records(k TEXT PRIMARY KEY,body TEXT NOT NULL CHECK(json_valid(body)))",
+        "CREATE TABLE IF NOT EXISTS events(rev INTEGER PRIMARY KEY,op TEXT UNIQUE NOT NULL,at INTEGER NOT NULL,patch TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS legacy(hash TEXT PRIMARY KEY,source BLOB NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS sync_seen(id TEXT PRIMARY KEY)",
+        "CREATE TABLE IF NOT EXISTS sync_heads(k TEXT PRIMARY KEY,body TEXT NOT NULL)",
+        "PRAGMA user_version=1", "COMMIT"
+    ] {
+        let _ = sql(s)?
+    }
+}
+pub fn main() -> u8 {
+    provide { Host } {
+        let code = Host.open()
+        if code != 0 { return code.to_u8() }
+        defer Host.close()
+        if Host.cli() == 0 {
+            init() catch { Bad {} => return 7 }
+            recover() catch { Bad {} => return 9 }
+        } else if (sql("PRAGMA user_version") catch { Bad {} => return 7 }) != "1" { return 7 }
+        loop {
+            let n = Host.read()
+            if n <= 0 {
+                if Host.cli() == 0 { let _ = internal("pauseAll") catch { Bad {} => return 10 } }
+                return 0
+            }
+            let q = result(n) catch { Bad {} => return 8 }
+            Host.note("Request rejected. Check the selected item and values.")
+            let msg = handle(q) catch { Bad {} => error_reply() }
+            Host.send(msg)
+            if Host.cli() != 0 { return 0 }
+        }
+    }
+}

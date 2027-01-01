@@ -1,5 +1,67 @@
 # QuestHUD Next for Windows
 
+**Windows release 0.4.4 includes separate signed updates for Rust and Blood.** Use Settings → Check for updates in your current app. For a first Blood installation extract the entire QuestHUD-Blood-win-x64.zip into its own writable folder. Each app retains its own profile. Switching apps does not transfer or synchronize data. The [development handoff](BLOOD-HANDOFF.md) covers the read-only calendar rewrite, measured UI latency and remaining checks. The stable app remains on Rust/Tauri.
+
+**Experimental branch · Blood Native selected.** This preview uses the Svelte application, a Blood domain and SQLite owner, a Win32/WebView2 host and Windows C bindings. Rust 0.4.3 at 5022ad5 remains the reference. The Native package builds without Cargo or Tauri. The user accepted the p99 trade-off for personal use. The [original comparison](lab/report/index.html) measured a smaller fixture. See [current evidence](VALIDATION.md), [preview and recovery guide](native/README.md) and [planned Android port](ANDROID.md).
+
+## Build and evaluate Blood Native
+
+Use Windows 11 x64, Windows SDK, MSVC linker and libraries, LLVM under Program Files, Blood 0.0.29, Node with npm, PowerShell 7, Python 3 and the WebView2 Runtime. Windows SQLite must support ordered JSON aggregates. The build uses winsqlite3 and verifies the WebView2 SDK and libsodium NuGet packages. Start PowerShell at the repository root.
+
+The [toolchain installer](native/toolchain.ps1) verifies the SHA-256 of the [Windows x64 release](https://github.com/anomalyco/blood/releases/tag/v0.0.29), keeps Blood under `artifacts/sdk` and installs its bundled skill in `.agents/skills/blood`. For offline setup pass `-Archive "$HOME\Downloads\blood-0.0.29-windows-x86_64.zip"`. Preserve any local skill edits before replacing a different copy. The build selects the project compiler. A fresh shell outside the build still uses the system PATH.
+
+```powershell
+$env:QH_CANDIDATE = '0'
+./native/toolchain.ps1
+npm ci
+./native/build.ps1
+python -X utf8 native/tests/engine.py
+python -X utf8 native/tests/workflows.py
+python -X utf8 native/tests/records.py
+python -X utf8 native/tests/sync.py
+python -X utf8 native/tests/gui.py
+python -X utf8 native/tests/calendar_checks.py
+python -X utf8 native/tests/maintenance.py
+python -X utf8 native/tests/navigation.py
+python -X utf8 native/tests/measure.py
+./native/package.ps1
+python -X utf8 native/tests/gui.py --package
+```
+
+Run **artifacts/next/QuestHUD-Blood.exe** in place, or extract **artifacts/QuestHUD-Blood-win-x64.zip** into a new folder. This build includes the native dark/light title bar. Quit any previous Blood preview from its tray before launching. Both preview builds use the same preview profile, separate from stable. Setting `QH_CANDIDATE=1` selects an alternate stage under `artifacts/candidate` for the build, tests and packager. Quit an active build before replacing its files.
+
+Never point tests at an installed profile. The workflow test checks both SQLite directions when the phase 0-3 `artifacts/reference.exe` from [the lab](lab/README.md) exists. The GUI tests use hidden app windows and disposable profiles. The performance test writes raw observations to `artifacts/preview-timings.json`.
+
+### Compare forecasts and navigation
+
+Run the following after the build above. The optional Rust comparison requires the full debug CLI. For paired runs supply the unmodified preview EXE built from `9ba1a2d` with the same Blood compiler, saved here as `artifacts/benchmark-029.exe`. Omit `--previous` or `--baseline` and its path to measure only the candidate. The timing harness uses psutil (tested with 7.2.2) in Python or in `artifacts/python`.
+
+```powershell
+cargo build --locked --manifest-path src-tauri/Cargo.toml --bin questhud-next --features custom-protocol
+python -X utf8 native/tests/calendar_checks.py --rust --previous artifacts/benchmark-029.exe
+python -X utf8 native/tests/navigation.py --baseline artifacts/benchmark-029.exe --routines 100
+python -X utf8 native/tests/forecast.py --baseline artifacts/benchmark-029.exe --samples 24 --days 1 7 8 30 --output artifacts/paired.json
+python -X utf8 native/tests/forecast.py --baseline artifacts/benchmark-029.exe --days 90 --only capacity90 --warmup 0 --samples 3 --output artifacts/paired-90.json
+python -X utf8 native/tests/forecast.py --baseline artifacts/benchmark-029.exe --mode pipe --days 30 --only capacity30 --sample-uss --warmup 1 --samples 5 --output artifacts/paired-memory.json
+```
+
+Run memory sampling separately to avoid distorting latency. With a marked test profile, setting `QH_LAB_SQL=1` also writes per-request statement, full-scan step and VM step counts to stderr. See [validation](VALIDATION.md) for the measured distributions and limitations.
+
+For the current Rust 0.4.3 comparison, build the optimized reference CLI in a separate target directory. The harness redirects both release and debug profile paths into marked synthetic folders. The final command expects the earlier preview from the candidate stage.
+
+```powershell
+cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --bin questhud-next --target-dir artifacts/main-target
+python -X utf8 native/tests/compare_main.py --main artifacts/main-target/release/questhud-next.exe
+python -X utf8 native/tests/navigation.py --routines 20 --sessions 10000
+python -X utf8 native/tests/large_reads.py --previous artifacts/candidate/next/QuestHUD-Blood.exe
+```
+
+The UI bridge in native/bridge.ts adapts existing Svelte calls. The SQL statements and validation live under native/engine. Native Windows host code is under native/windows. The CLI accepts one JSON object on stdin with --questhud-json and exits. Use an explicit action, revision and skill operation ID for preview/apply. Only the desktop owner and offline apply may write. The isolated CLI opens the preview database only.
+
+## Reference application
+
+The following instructions describe the retained Rust/Tauri reference. Its release and profile commands are outside the Blood experiment.
+
 A local Windows task manager with a main window, independently filtered floating widget and tray. No account is needed. Next is the primary application. It keeps its own profile separate from legacy Python/Qt data. Start with Windows is optional and detects existing shortcuts.
 
 [Set up the optional sync server](sync/SETUP.md) · [Database schema](sync/supabase.sql) · [Access checks](sync/verify.sql)

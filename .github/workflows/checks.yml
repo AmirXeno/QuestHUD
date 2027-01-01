@@ -47,8 +47,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  blood:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+      - run: npm ci
+      - run: ./native/toolchain.ps1
+      - run: ./native/build.ps1
+      - run: python -X utf8 native/tests/engine.py
+      - run: ./native/package.ps1
+      - name: Check bundle layout and rejection of unsigned updates
+        shell: powershell
+        run: |
+          $scratch = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))
+          ./artifacts/next/update.ps1 -SelfTest -Result $scratch.FullName -Version (Resolve-Path ./artifacts/QuestHUD-Blood-win-x64.zip).Path
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'push'
+        with:
+          name: blood-windows
+          path: artifacts/QuestHUD-Blood-win-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
   sign:
-    needs: checks
+    needs: [checks, blood]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1277500860' && github.repository_owner == 'AmirXeno' && needs.checks.outputs.bump == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -59,7 +87,11 @@ jobs:
         with:
           name: windows
           path: candidate
-      - name: Sign immutable Windows candidate without running it
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: blood-windows
+          path: candidate
+      - name: Sign immutable Windows candidates without running them
         env:
           SIGNING_KEY: ${{ secrets.QUESTHUD_ED25519_PKCS8 }}
           VERSION: ${{ needs.checks.outputs.version }}
@@ -81,6 +113,16 @@ jobs:
           fs.writeFileSync('signed/QuestHUD-Next.exe',bytes)
           fs.writeFileSync('signed/QuestHUD-Next.exe.sig',sig)
           console.log(v,hash)
+          const name = 'QuestHUD-Blood-win-x64.zip'
+          const zip = fs.readFileSync('candidate/'+name)
+          if (zip.length > 32*1024*1024 || zip.readUInt32LE() !== 0x04034b50) throw Error('Invalid Blood archive')
+          const digest = crypto.createHash('sha256').update(zip).digest('hex')
+          const payload = Buffer.from('QuestHUD-Blood/windows-x64/v'+v+'\n'+digest)
+          const signature = crypto.sign(null,payload,key)
+          if (!crypto.verify(null,payload,pub,signature)) throw Error('Blood signature failed')
+          fs.writeFileSync('signed/'+name,zip)
+          fs.writeFileSync('signed/'+name+'.sig',signature)
+          console.log(v,digest)
           NODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -113,12 +155,12 @@ jobs:
           [[ "$latest" != "$TAG" && "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" == "$TAG" ]]
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
           if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then echo "Tag exists"; exit 1; fi
-          gh release create "$TAG" signed/QuestHUD-Next.exe signed/QuestHUD-Next.exe.sig -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --generate-notes --title "QuestHUD Next $TAG for Windows x64"
+          gh release create "$TAG" signed/QuestHUD-Next.exe signed/QuestHUD-Next.exe.sig signed/QuestHUD-Blood-win-x64.zip signed/QuestHUD-Blood-win-x64.zip.sig -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --generate-notes --title "QuestHUD Next $TAG for Windows x64"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
-      - name: Verify both public downloads against the verified signed pair
+      - name: Verify all four public downloads against the signed files
         run: |
           set -euo pipefail
-          for file in QuestHUD-Next.exe QuestHUD-Next.exe.sig; do
+          for file in QuestHUD-Next.exe QuestHUD-Next.exe.sig QuestHUD-Blood-win-x64.zip QuestHUD-Blood-win-x64.zip.sig; do
             curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file" -o "$file"
             cmp "signed/$file" "$file"
           done

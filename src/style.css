@@ -231,6 +231,7 @@ aside select {
 }
 aside small {
   margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 .main,
 .widget {
@@ -459,6 +460,19 @@ article.chosen {
 }
 .lane h3 {
   margin: 4px 4px 14px;
+  overflow-wrap: anywhere;
+}
+.task-count {
+  flex: none;
+  min-width: 2em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--wash);
+  color: var(--a);
+  font: 600 12px/1.5 "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: center;
 }
 .card {
   flex-wrap: wrap;

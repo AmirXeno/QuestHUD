@@ -148,8 +148,9 @@
         .filter((t) => !t.suppressed)
         .sort(boardOrder),
     ),
+    appointments = $derived(list("a")),
     plans = $derived(
-      list("a").filter(
+      appointments.filter(
         (x) => !x.removed && !x.suppressed && !read("t:" + x.task).removed,
       ),
     ),
@@ -173,8 +174,16 @@
       ),
     );
   let items = $derived(historyItems.filter((t) => !historicalHabit(t, today)));
+  // Count the same cards the selected board can render, including Done.
+  // Completed cards always go to the last column regardless of their old lane.
+  let boardItems = $derived(items.filter((t) =>
+    !t.inbox && t.board === board.id && (t.done || board.columns.includes(t.column)),
+  ));
   let scheduled = $derived(
       new Set(plans.filter((x) => x.day === today).map((x) => x.task)),
+    ),
+    upcoming = $derived(
+      new Set(plans.filter((x) => x.day >= today).map((x) => x.task)),
     ),
     earlier = $derived(
       new Set(plans.filter((x) => x.day < today).map((x) => x.task)),
@@ -185,7 +194,7 @@
         !t.done &&
         !t.habit &&
         earlier.has(t.id) &&
-        !plans.some((a) => a.task === t.id && a.day >= today),
+        !upcoming.has(t.id),
     ),
   );
   let todayTasks = $derived(
@@ -200,8 +209,8 @@
     ),
   );
   let todayIds = $derived(new Set(todayTasks.map(t => t.id)));
-  let calendarIds = $derived(new Set(list("a")
-    .filter(a => a.day === today && !a.suppressed && (!a.removed || a.day < a.rescheduledOn))
+  let calendarIds = $derived(new Set(appointments
+    .filter(a => a.day === today && !a.suppressed && (!a.removed || a.day < a.rescheduledOn || a.reviewedMove))
     .map(a => a.task)));
   let todayOrder = $derived(dayOrder(
     tasks.filter(t => todayIds.has(t.id) || t.occurrence === today || calendarIds.has(t.id)),
@@ -221,7 +230,7 @@
             : page === "Timers"
               ? historyItems.filter((t) => timers.some((x) => x.task === t.id))
               : page === "Board"
-                ? items.filter((t) => !t.inbox && t.board === board.id)
+                ? boardItems
                 : items,
   );
   let selected = $derived(
@@ -909,6 +918,10 @@
             {pair[0]}
           </span>{#if pair[0] === "Inbox"}<small>
               {inbox.length}
+            </small>{:else if pair[0] === "Board"}<small title="Cards on the selected board">
+              {boardItems.length}
+            </small>{:else if pair[0] === "All tasks"}<small title="Matching tasks, including completed">
+              {items.length}
             </small>{:else if pair[0] === "Review" && dueDays.length}<small>
               {dueDays.length}
             </small>{/if}
@@ -940,7 +953,14 @@
         <div class="inline heading">
           <div class="grow">
             <small>{dayLabel}</small>
-            <h1>{page}</h1>
+            <div class="inline wrap">
+              <h1>{page}</h1>
+              {#if page === "Board" || page === "All tasks"}
+                <span class="task-count" title="Matching tasks, including completed">
+                  {shown.length} {shown.length === 1 ? "task" : "tasks"}
+                </span>
+              {/if}
+            </div>
           </div>
           {#if ["Today", "Board", "All tasks", "Analytics"].includes(page)}<select
               aria-label="Project filter"
@@ -1024,7 +1044,10 @@
                   dragging = "";
                 }}
               >
-                <h3>{col}</h3>
+                <h3 class="inline">
+                  <span class="grow" dir="auto">{col}</span>
+                  <span class="task-count" title={lane.length === 1 ? "1 task" : lane.length + " tasks"}>{lane.length}</span>
+                </h3>
                 {#each lane as t (t.id)}{@render task(t, true, lane)}{/each}
               </div>{/each}
           </div>

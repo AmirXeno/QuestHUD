@@ -1,0 +1,139 @@
+namespace qh
+
+pub fn local_day(ms: str) -> str needs { Host } fails { Bad } {
+    let seconds = result(Host.system("local",ms,""))?
+    let boundary = val(get("prefs:general")?,"boundary",4)?
+    two("SELECT date(?1,'unixepoch','-'||?2||' hours')",seconds,std.text.show(boundary))?
+}
+pub fn covered(day: str) -> bool needs { Host } fails { Bad } {
+    one(r"SELECT EXISTS(SELECT 1 FROM records WHERE k GLOB 'off:*' AND body->>'removed' IS NOT 1 AND ?1 BETWEEN body->>'start' AND body->>'end')",day)?=="1"
+}
+pub fn occurrence(id: str,day: str,at: str,manual: bool) needs { Host } fails { Bad } {
+    date(day)?
+    if manual { check(day<=tracking()?,"Choose today or earlier")? }
+    let r = get("routine:$id")?
+    check(r!="" && field(r,"removed")?!="1" && field(r,"state")?!="archived","Restore the routine first")?
+    let ok = "occ:$id:$day"
+    let tid = field(get(ok)?,"task")?
+    if tid!="" {
+        let t = record(tid)?
+        check(manual && field(t,"suppressed")?=="1","Occurrence already exists")?
+        put("t:$tid",set(set(t,"suppressed","false")?,"manual","true")?)?
+        let ak = "a:$day:$tid"
+        if get(ak)?!="" { put(ak,set(get(ak)?,"suppressed","false")?)? }
+        return
+    }
+    let tk = "occ-$id-$day"
+    let t = run(r"SELECT json_object('title',?1->>'title','column','Ready','board','main','routine',?2,'occurrence',?3,'habit',json(iif(?1->>'policy'='habit','true','false')),'category',?1->>'category','estimate',?1->>'minutes','project',?1->>'project')",r,id,day)?
+    if manual { t=set(t,"manual","true")? }
+    put("t:$tk",set(t,"created",at)?)?
+    put(ok,one("SELECT json_object('task',?1)",tk)?)?
+    put("a:$day:$tk",run("SELECT json_object('task',?1,'day',?2,'minutes',?3->>'minutes')",tk,day,r)?)?
+}
+pub fn dates(start: str,end: str) -> Vec<str> needs { Host } fails { Bad } {
+    date(start)?
+    date(end)?
+    check(two("SELECT julianday(?2)-julianday(?1)<36525",start,end)?=="1","Date range too long")?
+    ids(two("WITH RECURSIVE days(d) AS (SELECT ?1 WHERE ?1<=?2 UNION ALL SELECT date(d,'+1 day') FROM days WHERE d<?2) SELECT json_group_array(d) FROM days",start,end)?)?
+}
+// Both the writer and the read-only calendar evaluate this predicate with
+// r = template JSON, d = candidate date and w = Sunday-based weekday.
+pub fn recurrence_sql() -> str {
+    """
+    d >= r->>'start'
+    AND NOT EXISTS (SELECT 1 FROM json_each(r,'$$.trashGaps')
+                    WHERE d >= value->>0 AND d < value->>1)
+    AND CASE WHEN r->>'policy'='after' THEN d >= coalesce(r->>'next',r->>'start')
+        ELSE d <= coalesce(nullif(r->>'end',''),'9999-12-31')
+        AND CASE r->>'repeat'
+            WHEN 'weekdays' THEN w BETWEEN 1 AND 5
+            WHEN 'weekly' THEN w=coalesce(r->>'weekday',0)
+            WHEN 'selected' THEN w IN (SELECT value FROM json_each(r,'$$.days'))
+            WHEN 'interval' THEN (julianday(d)-julianday(r->>'start')) % max(1,coalesce(r->>'every',1))=0
+            ELSE 1 END
+        END
+    """
+}
+pub fn generate_range(id: str,r: str,start: str,day: str,at: str) needs { Host } fails { Bad } {
+    let policy = field(r,"policy")?
+    let open = ""
+    if policy=="after" || policy=="consolidate" {
+        open = one(r"SELECT substr(k,3) FROM records WHERE k GLOB 't:*' AND body->>'routine'=?1 AND body->>'suppressed' IS NOT 1 AND body->>'removed' IS NOT 1 AND body->>'archived' IS NOT 1 AND body->>'done' IS NULL ORDER BY k LIMIT 1",id)?
+    }
+    let rule = recurrence_sql()
+    for d in dates(start,day)? {
+        if policy=="after" && open!="" { break }
+        if covered(d)? || get("occ:$id:$d")?!="" { continue }
+        let due = two("WITH x(r,d,w) AS (SELECT ?1,?2,cast(strftime('%w',?2) AS integer)) SELECT $rule FROM x",r,d)?
+        if due!="1" { continue }
+        if policy=="consolidate" && open!="" {
+            put("miss:$id:$d",run("SELECT json_object('routine',?1,'day',?2,'task',?3)",id,d,open)?)?
+        } else {
+            occurrence(id,d,at,false)?
+            open="occ-$id-$d"
+        }
+    }
+}
+pub fn generate(d: str,at: str) needs { Host } fails { Bad } {
+    // Most minute ticks have nothing to advance. Filter before fetching JSON.
+    let active = one("SELECT json_group_array(k ORDER BY k) FROM records WHERE k GLOB 'routine:*' AND body->>'state'='active' AND body->>'removed' IS NOT 1 AND coalesce(body->>'start','')<=?1 AND coalesce(date(body->>'last','+1 day'),'')<=?1",d)?
+    for key in ids(active)? {
+        let r = get(key)?
+        let start = field(r,"start")?
+        let last = field(r,"last")?
+        if last!="" { start=std.num.max(start,shift(last,1)?) }
+        if field(r,"policy")?=="habit" { start=std.num.max(start,d.clone()) }
+        if start>d { continue }
+        generate_range(key[8..],r,start,d,at)?
+        put(key,text_field(r,"last",d)?)?
+    }
+}
+pub fn remember_off() needs { Host } fails { Bad } {
+    exec("DROP TABLE IF EXISTS temp.old_off")?
+    exec("CREATE TEMP TABLE old_off AS SELECT body FROM records WHERE k GLOB 'off:*' AND body->>'removed' IS NOT 1")?
+}
+pub fn reconcile(d: str,at: str) needs { Host } fails { Bad } {
+    for key in ids(sql(r"SELECT json_group_array(k) FROM records WHERE k GLOB 't:*' AND body->>'occurrence' IS NOT NULL AND body->>'manual' IS NOT 1 AND body->>'done' IS NULL")?)? {
+        let t = get(key)?
+        let day = field(t,"occurrence")?
+        let id = key[2..].clone()
+        let hide = covered(day)? && one(r"SELECT count(*) FROM records WHERE (k GLOB 's:*' OR k GLOB 'timer:*') AND body->>'task'=?1 AND body->>'removed' IS NOT 1",id)?=="0"
+        if hide!=(field(t,"suppressed")?=="1") {
+            put(key,set(t,"suppressed",std.text.show(hide))?)?
+            let ak = "a:$day:$id"
+            if get(ak)?!="" { put(ak,set(get(ak)?,"suppressed",std.text.show(hide))?)? }
+        }
+    }
+    for o in ids(sql("SELECT json_group_array(body) FROM old_off")?)? {
+        let end = std.num.min(field(o,"end")?,d.clone())
+        for day in dates(field(o,"start")?,end)? {
+            if covered(day)? { continue }
+            for k in keys("routine:")? {
+                let r = get(k)?
+                if field(r,"state")?=="active" && field(r,"removed")?!="1" && (day==d || field(r,"policy")?!="habit") {
+                    generate_range(k[8..],r,day,day,at)?
+                }
+            }
+        }
+    }
+    exec("DROP TABLE temp.old_off")?
+}
+pub fn clear_off(lo: str,hi: str,d: str,at: str) needs { Host } fails { Bad } {
+    date(lo)?
+    date(hi)?
+    check(lo<=hi,"Invalid time off range")?
+    remember_off()?
+    for key in keys("off:")? {
+        let o = get(key)?
+        if field(o,"removed")?=="1" || field(o,"start")?>hi || field(o,"end")?<lo { continue }
+        put(key,set(o,"removed","true")?)?
+        for edge in ["start","end"] {
+            let part = text_field(o,edge,if edge=="start" {shift(hi,1)?} else {shift(lo,-1)?})?
+            if field(part,"start")?<=field(part,"end")? {
+                let id = uid()?
+                put("off:$id",two(r"SELECT json_set(?1,'$.id',?2,'$.uid',?2)",part,id)?)?
+            }
+        }
+    }
+    reconcile(d,at)?
+}

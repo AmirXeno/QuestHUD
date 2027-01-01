@@ -1,0 +1,143 @@
+namespace qh
+pub fn one(stmt: str, a: str) -> str needs { Host } fails { Bad } {
+    run(stmt, a, "", "")?
+}
+pub fn require(ok: bool) fails { Bad } {
+    if !ok { fail Bad {} }
+}
+pub fn get(k: str) -> str needs { Host } fails { Bad } {
+    one("SELECT body FROM records WHERE k=?1", k)?
+}
+pub fn put(k: str, v: str) needs { Host } fails { Bad } {
+    require(!v.is_empty())?
+    let _ = run("INSERT OR REPLACE INTO delta VALUES(?1,json(?2))", k, v, "")?
+}
+pub fn revision() -> str needs { Host } fails { Bad } {
+    sql("SELECT coalesce(max(rev),0) FROM events")?
+}
+pub fn snapshot() -> str needs { Host } fails { Bad } {
+    sql("SELECT json_object('rev',(SELECT coalesce(max(rev),0) FROM events),'rows',json_group_object(k,json(body))) FROM records")?
+}
+pub fn tracking() -> str needs { Host } fails { Bad } {
+    one(r"SELECT date(?1,'unixepoch','-'||coalesce((SELECT json_extract(body,'$.boundary') FROM records WHERE k='prefs:general'),4)||' hours')",std.text.show(Host.local_seconds()))?
+}
+pub fn baseline(at: str) needs { Host } fails { Bad } {
+    let d = tracking()?
+    let k = "base:$d"
+    if get(k)?.is_empty() {
+        let v = run(r"WITH plan AS (SELECT json_group_array(json(body)) AS p FROM records WHERE k GLOB 'a:'||?1||':*' AND json_extract(body,'$.removed') IS NOT 1 AND json_extract(body,'$.suppressed') IS NOT 1) SELECT json_object('day',?1,'at',json(?2),'plan',json(p),'original',json(p),'manual',json('false')) FROM plan", d, at, "")?
+        put(k,v)?
+    }
+}
+pub fn stop(id: str, at: str, finish: bool) needs { Host } fails { Bad } {
+    let k = "timer:$id"
+    let x = get(k)?
+    if x.is_empty() || one(r"SELECT json_extract(?1,'$.status')", x)? == "finished" {
+        require(finish)?
+        return
+    }
+    let paused = run(r"SELECT CASE WHEN (?2+0)>json_extract(?1,'$.since') AND json_extract(?1,'$.status')='running' THEN json_insert(json_set(?1,'$.status','paused','$.since',NULL,'$.elapsed',json_extract(?1,'$.elapsed')+?2-json_extract(?1,'$.since')),'$.ranges[#]',json_array(json_extract(?1,'$.since'),json(?2))) ELSE json_set(?1,'$.status','paused','$.since',NULL) END", x, at, "")?
+    if finish {
+        let sid = one(r"SELECT json_extract(?1,'$.id')", x)?
+        put("s:$sid",run(r"SELECT json_set(?1,'$.status','finished','$.ended',json(?2))",paused,at,"")?)?
+        put(k,"{\"status\":\"finished\"}")?
+    } else {
+        require(one(r"SELECT json_extract(?1,'$.status')", x)? == "running")?
+        put(k,paused)?
+    }
+}
+pub fn change(q: str, at: str) needs { Host } fails { Bad } {
+    let kind = one(r"SELECT json_extract(?1,'$.action.type')", q)?
+    if kind == "recover" {
+        let _ = sql(r"INSERT INTO delta SELECT k,json_set(body,'$.uncertainSince',json_extract(body,'$.since'),'$.status','recovery','$.since',NULL) FROM records WHERE k GLOB 'timer:*' AND json_extract(body,'$.status')='running'")?
+        return
+    }
+    if kind == "put" {
+        let key = one(r"SELECT json_extract(?1,'$.action.key')", q)?
+        require(key.starts_with("t:") && key.len()>2 && key.len()<512)?
+        let v = one(r"SELECT json_extract(?1,'$.action.value')", q)?
+        let old = get(key)?
+        let before = if old.is_empty() { "{}" } else { old }
+        require(run(r"SELECT json_type(?1)='object' AND json_type(?1,'$.title')='text' AND length(trim(json_extract(?1,'$.title')))>0 AND json_extract(?1,'$.removed') IS NOT 1 AND json_extract(?2,'$.removed') IS NOT 1 AND json_extract(?1,'$.done') IS json_extract(?2,'$.done') AND coalesce(json_extract(?1,'$.board'),'main')='main' AND coalesce(json_extract(?1,'$.due'),'')=''",v,before,"")? == "1")?
+        put(key,run(r"SELECT json_set(?1,'$.updated',json(?2))",v,at,"")?)?
+        return
+    }
+    let id = one(r"SELECT json_extract(?1,'$.action.id')", q)?
+    let key = "t:$id"
+    let t = get(key)?
+    require(!t.is_empty() && one(r"SELECT json_extract(?1,'$.removed') IS NOT 1 AND json_extract(?1,'$.routine') IS NULL",t)? == "1")?
+    let done = one(r"SELECT json_extract(?1,'$.done') IS NOT NULL",t)? == "1"
+    if kind == "finish" {
+        if done {
+            put(key,one(r"SELECT json_set(?1,'$.done',NULL,'$.doneDay',NULL)",t)?)?
+        } else {
+            baseline(at)?
+            stop(id,at,true)?
+            put(key,run(r"SELECT json_set(?1,'$.done',json(?2),'$.doneDay',?3,'$.inbox',json('false'))",t,at,tracking()?)?)?
+        }
+    } else if kind == "deleteTask" {
+        stop(id,at,true)?
+        put(key,run(r"SELECT json_set(?1,'$.removed',json('true'),'$.updated',json(?2),'$.deletedAt',json(?2))",t,at,"")?)?
+    } else if kind == "timer" {
+        require(!done && one(r"SELECT json_extract(?1,'$.action.mode')='stopwatch' AND json_extract(?1,'$.action.parallel')=1 AND json_extract(?1,'$.action.minutes') BETWEEN 1 AND 1440",q)? == "1")?
+        baseline(at)?
+        let k = "timer:$id"
+        let prev = get(k)?
+        let status = if prev.is_empty() { "finished" } else { one(r"SELECT json_extract(?1,'$.status')",prev)? }
+        require(status == "paused" || status == "recovery" || status == "finished")?
+        let x = if status == "finished" {
+            one("SELECT json_object('id',lower(hex(randomblob(16))),'task',?1,'mode','stopwatch','ranges',json('[]'),'elapsed',0,'limit',0,'cycle',0)",id)?
+        } else { prev }
+        put(k,run(r"SELECT json_set(?1,'$.status','running','$.since',json(?2),'$.until',0)",x,at,"")?)?
+    } else if kind == "control" {
+        let op = one(r"SELECT json_extract(?1,'$.action.op')",q)?
+        require(op == "pause" || op == "finish")?
+        stop(id,at,op == "finish")?
+    } else { fail Bad {} }
+}
+pub fn transact(q: str) -> str needs { Host } fails { Bad } {
+    let op = one(r"SELECT json_extract(?1,'$.op') WHERE json_type(?1,'$.op')='text'",q)?
+    require(!op.is_empty())?
+    let _ = sql("BEGIN IMMEDIATE")?
+    errdefer { let _ = Host.query("ROLLBACK","","","") }
+    if one("SELECT 1 FROM events WHERE op=?1",op)? == "1" {
+        let snap = snapshot()?
+        let _ = sql("COMMIT")?
+        return snap
+    }
+    let rev = revision()?
+    require(rev == one(r"SELECT json_extract(?1,'$.rev') WHERE json_type(?1,'$.rev')='integer'",q)?)?
+    let _ = sql("DELETE FROM delta")?
+    let at = std.text.show(Host.clock())
+    change(q,at)?
+    let patch = sql("SELECT json_group_object(k,json(body)) FROM delta")?
+    if patch != "{}" {
+        let _ = sql("INSERT OR REPLACE INTO records SELECT * FROM delta")?
+        let _ = run("INSERT INTO events(rev,op,at,patch) SELECT coalesce(max(rev),0)+1,?1,?2,?3 FROM events",op,at,patch)?
+    }
+    let reply = one("SELECT json_object('rev',coalesce(max(rev),0),'rows',json(?1)) FROM events",patch)?
+    let _ = sql("COMMIT")?
+    reply
+}
+pub fn handle(q: str) -> str needs { Host } fails { Bad } {
+    let cmd = one(r"SELECT json_extract(?1,'$.cmd')",q)?
+    if Host.cli() != 0 { require(cmd == "tasks" || cmd == "detail")? }
+    if cmd == "ready" { return "ready" }
+    if cmd == "load" { return snapshot()? }
+    if cmd == "dispatch" { return transact(q)? }
+    if cmd == "detail" {
+        let id = one(r"SELECT json_extract(?1,'$.id')",q)?
+        let v = get("t:$id")?
+        require(!v.is_empty())?
+        return run("SELECT json_object('protocol',1,'version','0.4.3','rev',json(?1),'today',?2,'item',json(?3))",revision()?,tracking()?,v)?
+    }
+    if cmd == "tasks" {
+        return run(r"SELECT json_object('protocol',1,'version','0.4.3','rev',json(?1),'today',?2,'items',json_group_array(json_object('id',substr(k,3),'title',body->'title','project',body->'project','estimate',body->'estimate','minutes',body->'minutes','days',body->'days','repeat',body->'repeat','state',body->'state'))) FROM (SELECT * FROM records WHERE k GLOB 't:*' AND body->>'removed' IS NOT 1 AND body->>'purged' IS NOT 1 AND body->>'suppressed' IS NOT 1 AND body->>'archived' IS NOT 1 AND body->>'done' IS NULL ORDER BY k)",revision()?,tracking()?,"")?
+    }
+    fail Bad {}
+}
+pub fn recover() needs { Host } fails { Bad } {
+    let _ = sql("CREATE TEMP TABLE delta(k TEXT PRIMARY KEY, body TEXT NOT NULL)")?
+    let q = sql("SELECT json_object('op',lower(hex(randomblob(16))),'rev',coalesce(max(rev),0),'action',json_object('type','recover')) FROM events")?
+    let _ = transact(q)?
+}

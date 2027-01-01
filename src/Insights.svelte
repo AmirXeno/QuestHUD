@@ -147,7 +147,7 @@
   );
   let historical = $derived(
     list("a").filter(
-      (a) => !a.suppressed && (!a.removed || a.day < a.rescheduledOn),
+      (a) => !a.suppressed && (!a.removed || a.day < a.rescheduledOn || a.reviewedMove),
     ),
   );
   let plannedIds = $derived(new Set(historical.filter(a => a.day === selected).map(a => a.task)));
@@ -503,6 +503,9 @@
   <div class="split">
     <div>
       <h2>Day plan</h2>
+      {#if page === "Review" && review.status === "draft"}
+        <p>Missed means you planned to do it but couldn't. After Submit, regular tasks appear in Unfinished for Smart Schedule. Choose Skipped to leave a task for manual planning. Routines follow their own schedule.</p>
+      {/if}
       {#if base.plan}<p>
           Original plan · {base.original.length} tasks · {done.filter(
             (t) => !base.plan.some((p: Row) => p.task === t.id),
@@ -534,11 +537,11 @@
               </option><option value="partial"> Partial </option><option
                 value="notDone"
               >
-                Not done
+                Missed
               </option><option value="skipped"> Skipped </option>
             </select>{:else if review.outcomes?.[t.id]}<small>
               {review.outcomes[t.id] === "notDone"
-                ? "Not done"
+                ? "Missed"
                 : review.outcomes[t.id]}
             </small>{/if}
         </article>{:else}<p>No scheduled work.</p>{/each}

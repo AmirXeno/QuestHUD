@@ -1,0 +1,73 @@
+namespace qh
+
+pub fn service(op: str,a: str,b: str) -> str needs { Host } fails { Bad } {
+    result(Host.system(op,a,b))?
+}
+pub fn quoted(v: str) -> str needs { Host } fails { Bad } { one("SELECT json_quote(?1)",v)? }
+pub fn archive(kind: str) -> str needs { Host } fails { Bad } {
+    if kind=="backup" { return quoted(service("backup","","")?)? }
+    if kind=="export" {
+        let body = one("SELECT json_object('version',1,'snapshot',json(?1),'history',json_group_array(json_object('rev',rev,'at',at,'patch',json(patch)) ORDER BY rev)) FROM events",snapshot()?)?
+        return quoted(service("export",body,"")?)?
+    }
+    check(kind=="restore" || kind=="import" || kind=="merge","Unknown archive operation")?
+    check(service("secret","","")?=="","Disconnect sync before importing or restoring")?
+    if kind=="restore" {
+        check(sql("SELECT count(*) FROM records WHERE k NOT GLOB 'prefs:*' AND k NOT GLOB 'layout:*'")?=="0","Restore only into a clean profile")?
+    }
+    let safety = service("backup","","")?
+    if kind=="restore" {
+        let prev = revision()?
+        let _ = service("restore","","")?
+        let _ = two("INSERT INTO events SELECT max(coalesce(max(rev),0),?1+0)+1,lower(hex(randomblob(16))),?2,'{}' FROM events",prev,std.text.show(Host.clock()))?
+        recover()?
+    } else { convert(service("import","","")?,kind=="merge")? }
+    Host.desktop("reload-all")
+    let count = sql("SELECT count(*) FROM records")?
+    quoted("Verified $count records. Safety copy at $safety")?
+}
+pub fn pulse() -> str needs { Host } fails { Bad } {
+    let at = Host.clock()
+    let slot = at/60000
+    let minute = std.text.show(slot)
+    let prev = sql("SELECT v FROM runtime WHERE k='minute'")?
+    let fresh = prev!=minute
+    let now = std.text.show(at)
+    if !fresh && one("SELECT EXISTS(SELECT 1 FROM records WHERE k GLOB 'timer:*' AND body->>'status' IN ('running','break') AND body->>'until' BETWEEN 1 AND ?1+0)",now)?=="0" {return "{}"}
+    let out = internal("tick")?
+    let p = obj(get("prefs:general")?)
+    let enabled = field(p,"notifications")?!="0"
+    if !fresh { return out }
+    let _ = one("INSERT OR REPLACE INTO runtime VALUES('minute',?1)",minute)?
+    if prev!="" && slot%2==0 { background() }
+    if !enabled { Host.desktop("quiet")
+        return out }
+    let wall = std.text.show(Host.local_seconds())
+    let d = tracking()?
+    for title in ids(two("SELECT json_group_array(body->>'title') FROM records WHERE k GLOB 't:*' AND body->>'reminder'=strftime('%Y-%m-%dT%H:%M',?1,'unixepoch') AND body->>'done' IS NULL AND body->>'removed' IS NOT 1 AND body->>'archived' IS NOT 1 AND body->>'suppressed' IS NOT 1 AND (body->>'habit' IS NOT 1 OR body->>'occurrence'=?2)",wall,d)?)? {
+        Host.desktop("alert:$title")
+    }
+    let cfg = obj(field(p,"boardReminder")?)
+    let bell = run(r"WITH c AS (SELECT strftime('%H:%M',?1,'unixepoch') t,cast(strftime('%w',?1,'unixepoch') AS INTEGER) w,?2->>'mode'='interval' i,coalesce(?2->>'windowStart','00:00') a,coalesce(?2->>'windowEnd','24:00') b) SELECT CASE WHEN ?2->>'enabled' IS NOT 1 OR (json_type(?2,'$.days')='array' AND w NOT IN (SELECT value FROM json_each(?2,'$.days'))) OR i AND NOT(iif(a<b,t>=a AND t<b,t>=a OR t<b)) THEN -1 WHEN iif(i,(?3-coalesce(?2->>'anchor',0)/60000)%max(coalesce(?2->>'intervalMinutes',60),15)=0,?2->>'time'=t) THEN (unixepoch(iif(i AND b>t,b,'24:00'))-unixepoch(t))*1000 ELSE 0 END FROM c",wall,cfg,minute)?
+    if bell=="-1" || num(prev,0)+1!=slot {Host.desktop("quiet")}
+    else if num(bell,0)>0 { Host.desktop("bell:$bell") }
+    if field(p,"reviewEnabled")?!="0" && !covered(d)? {
+        let latest = one("SELECT ?1->>0",pending()?)?
+        let clock = get("prefs:reviewClock")?
+        if latest!="" && (val(clock,"until",0)?<=at || (field(clock,"snooze")?!="1" && field(clock,"latest")?!=latest)) {
+            let until = at+std.num.clamp(val(p,"reviewEvery",30)?,1,1440)*60000
+            let q = run("SELECT json_object('rev',json(?1),'op',lower(hex(randomblob(16))),'action',json_object('type','put','key','prefs:reviewClock','value',json_object('latest',?2,'until',json(?3))))",revision()?,latest,std.text.show(until))?
+            let _ = transact(q)?
+            Host.desktop("alert:Daily reviews are waiting. Open Review to catch up.")
+            return snapshot()?
+        }
+    }
+    out
+}
+
+
+pub fn timer_alerts() needs { Host } {
+    let data = sql("WITH messages AS (SELECT CASE d.body->>'status' WHEN 'running' THEN iif(p.status IN ('paused','recovery'),'Timer resumed','Timer started') WHEN 'finished' THEN iif(p.status IN ('running','paused','recovery'),'Timer finished',NULL) WHEN 'ready' THEN 'Break finished' WHEN 'break' THEN 'Focus complete. Break started' WHEN 'expired' THEN 'Countdown finished' END label,t.body->>'title' name FROM delta d LEFT JOIN prior_timers p ON d.k=p.k LEFT JOIN records t ON t.k='t:'||substr(d.k,7) WHERE d.k GLOB 'timer:*') SELECT json_group_array(label||' - '||coalesce(name,'QuestHUD')) FROM messages WHERE label IS NOT NULL") catch { Bad {} => return }
+    let lines = ids(data) catch { Bad {} => return }
+    for line in lines { Host.desktop("alert:$line") }
+}
